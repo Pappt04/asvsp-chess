@@ -11,7 +11,7 @@ TABLES = {
     # Zona transformacija: jedan red po partiji, odnosno po potezu.
     "transformed/games": (
         """game_id STRING, played_at TIMESTAMP, white STRING, black STRING, white_elo INT, black_elo INT,
-           result STRING, eco STRING, opening STRING, time_control STRING, base_seconds INT,
+           result STRING, eco STRING, opening STRING, family STRING, time_control STRING, base_seconds INT,
            increment_seconds INT, termination STRING, plies INT, month STRING""",
         "month",
     ),
@@ -22,7 +22,7 @@ TABLES = {
     ),
     # Curated zona: dve tabele sa kojima se spaja tok sa turnira.
     "curated/opening_book": (
-        """position_key STRING, eco STRING, opening STRING, games BIGINT,
+        """position_key STRING, eco STRING, opening STRING, family STRING, games BIGINT,
            white_wins BIGINT, draws BIGINT, black_wins BIGINT""",
         None,
     ),

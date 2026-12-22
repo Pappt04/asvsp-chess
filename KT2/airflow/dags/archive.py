@@ -3,6 +3,11 @@ import io
 
 import requests
 import zstandard
+from airflow.sdk import Asset
+
+# Po jedan mesec godišnje, zbog pitanja o promenama iz godine u godinu. Satovi postoje u arhivi od aprila 2017.
+MONTHS = [f"{year}-01" for year in range(2018, 2027)]
+ARCHIVE = Asset("lichess_archive")
 
 SOURCE = "https://database.lichess.org/standard/lichess_db_standard_rated_{month}.pgn.zst"
 WEBHDFS = "http://namenode:9870/webhdfs/v1"

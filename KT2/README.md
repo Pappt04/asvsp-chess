@@ -368,9 +368,9 @@ docker compose down                      # gašenje, podaci ostaju
 | Kafka UI | <http://localhost:8092> | Potezi dok stižu |
 | Metabase | <http://localhost:3000> | Kontrolne table |
 
-**Povezivanje Metabase-a** (jednom, pri prvom otvaranju): tip `PostgreSQL`, host `serving`, port `5432`, baza `serving`, korisnik i lozinka `chess`. Pogled `live_board` prikazuje trenutno stanje svake table.
+**Povezivanje Metabase-a** (jednom, pri prvom otvaranju): tip `PostgreSQL`, host `postgres`, port `5432`, baza `serving`, korisnik `chess`, lozinka iz fajla `.env`. Pogled `live_board` prikazuje trenutno stanje svake table.
 
-Umesto ručnog podešavanja može `python3 metabase/setup.py`: napravi admin nalog (`admin@chess.local` / `<lozinka>`), vezu ka bazi `serving` i tablu "Turnir uživo" koja se osvežava na 10 s.
+Umesto ručnog podešavanja može `python3 metabase/setup.py`: napravi admin nalog (`admin@chess.local`, lozinka iz fajla `.env`), vezu ka bazi `serving` i tablu "Turnir uživo" koja se osvežava na 10 s.
 
 **Podešavanja** se navode ispred komande:
 

@@ -1,6 +1,6 @@
 name: chess
 
-# Pristupni podaci su razvojni; portovi su zato vezani samo za localhost.
+# Lozinke su u fajlu .env, koji nije u repozitorijumu. Servisi nemaju kontrolu pristupa, pa su portovi samo na localhost.
 
 x-hadoop: &hadoop
   image: apache/hadoop:3.5.0
@@ -33,7 +33,7 @@ x-spark-worker: &spark-worker
   <<: *spark
   command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
   environment:
-    SPARK_WORKER_CORES: "2"
+    SPARK_WORKER_CORES: "4"
     SPARK_WORKER_MEMORY: 2g
   depends_on:
     spark-master: {condition: service_healthy}
@@ -79,18 +79,21 @@ services:
   spark-worker-2:
     <<: *spark-worker
 
-  stream-ingest:
+  stream:
     <<: *spark
-    command: ["/opt/spark/bin/spark-submit", "/jobs/stream_ingest.py"]
+    command: ["/opt/spark/bin/spark-submit", "--conf", "spark.cores.max=2", "--conf", "spark.sql.shuffle.partitions=2", "/jobs/stream.py"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
     volumes: ["./spark/jobs:/jobs:ro"]
     ports: ["127.0.0.1:4040:4040"]
-    restart: on-failure
+    restart: on-failure:5
     depends_on:
       spark-worker-1: {condition: service_started}
+      spark-worker-2: {condition: service_started}
       datanode1: {condition: service_healthy}
       datanode2: {condition: service_healthy}
       kafka-init: {condition: service_completed_successfully}
-      serving: {condition: service_healthy}
+      postgres: {condition: service_healthy}
 
   # --- Sistem za razmenu poruka ---
   kafka:
@@ -149,16 +152,17 @@ services:
       kafka-init: {condition: service_completed_successfully}
 
   # --- Usluzni sloj i vizualizacija ---
-  serving:
+  # Jedan server, tri baze: serving (rezultati), airflow i metabase (metapodaci alata).
+  postgres:
     image: postgres:17.7
     environment:
       POSTGRES_USER: chess
-      POSTGRES_PASSWORD: chess
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
       POSTGRES_DB: serving
     ports: ["127.0.0.1:5433:5432"]
     volumes:
-      - serving:/var/lib/postgresql/data
-      - ./serving/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h localhost -U chess -d serving"]
       interval: 5s
@@ -172,13 +176,12 @@ services:
       MB_DB_HOST: postgres
       MB_DB_PORT: 5432
       MB_DB_DBNAME: metabase
-      MB_DB_USER: meta
-      MB_DB_PASS: meta
+      MB_DB_USER: chess
+      MB_DB_PASS: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
       JAVA_OPTS: -Xmx1g
     ports: ["127.0.0.1:3000:3000"]
     depends_on:
       postgres: {condition: service_healthy}
-      serving: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:3000/api/health"]
       interval: 15s
@@ -194,11 +197,12 @@ services:
         chess-spark: service:spark-master
     command: ["standalone"]
     environment:
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://meta:meta@postgres/airflow
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://chess:${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}@postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
-      GAMES_PER_MONTH: ${GAMES_PER_MONTH:-50000}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
+      GAMES_PER_MONTH: ${GAMES_PER_MONTH:-100000}
     ports: ["127.0.0.1:8080:8080"]
     volumes:
       - ./airflow/dags:/opt/airflow/dags:ro
@@ -208,32 +212,16 @@ services:
       datanode1: {condition: service_healthy}
       datanode2: {condition: service_healthy}
       spark-worker-1: {condition: service_started}
+      spark-worker-2: {condition: service_started}
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:8080/api/v2/monitor/health"]
       interval: 15s
       timeout: 5s
       retries: 20
 
-  # Metapodaci alata Airflow i Metabase (nisu analiticki podaci)
-  postgres:
-    image: postgres:17.7
-    environment:
-      POSTGRES_USER: meta
-      POSTGRES_PASSWORD: meta
-      POSTGRES_DB: airflow
-    volumes:
-      - postgres:/var/lib/postgresql/data
-      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -U meta -d airflow"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-
 volumes:
   namenode:
   datanode1:
   datanode2:
   kafka:
-  serving:
-  postgres:
+  pgdata:

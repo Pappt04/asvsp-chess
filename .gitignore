@@ -10,3 +10,10 @@ KT1/*.out
 KT1/*.snm
 KT1/*.synctex.gz
 KT1/*.toc
+ryzen.sh
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.private

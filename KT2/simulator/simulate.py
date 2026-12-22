@@ -78,9 +78,12 @@ def main():
         if error:
             failed.append(error)
 
+    # Oznaka pokretanja: ponovljen turnir ne sme da se sabira sa prethodnim.
+    run = f"{events[0][1]['tournament']} {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S}"
     begin = time.monotonic()
     for offset, event in events:
         time.sleep(max(0, begin + offset / speed - time.monotonic()))
+        event["tournament"] = run
         event["event_time"] = datetime.now(timezone.utc).isoformat()
         producer.produce(
             "tournament.moves" if event["event"] == "move" else "tournament.games",

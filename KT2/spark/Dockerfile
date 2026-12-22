@@ -16,6 +16,9 @@ RUN /opt/spark/bin/spark-submit \
        done \
     && cd / && rm -rf /tmp/ivy
 
+# chess ponavlja partije na izvršiocima, psycopg2 upisuje rezultate toka (JDBC upis u Spark-u nema upsert).
+RUN pip install --no-cache-dir chess==1.11.2 psycopg2-binary==2.9.11
+
 COPY spark-defaults.conf /opt/spark/conf/spark-defaults.conf
 ENV PYSPARK_PYTHON=python3 PATH="/opt/spark/bin:${PATH}"
 USER spark
