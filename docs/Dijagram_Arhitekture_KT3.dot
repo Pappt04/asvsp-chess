@@ -1,0 +1,44 @@
+// dot -Tpng -Gdpi=130 Dijagram_Arhitekture_KT3.dot -o Dijagram_Arhitekture_KT3.png
+digraph kt3 {
+  rankdir=TB; nodesep=0.35; ranksep=0.55; compound=true; newrank=true;
+  graph [fontname="Liberation Sans", fontsize=13, labelloc=t, label="Arhitektura sistema (stanje za KT3): Šahovska otvaranja, istorija i igra uživo\nPapp Tamas, E2 25-2026 · sve unutar Docker Compose projekta \"chess\""];
+  node [shape=box, fontname="Liberation Sans", fontsize=11];
+  edge [fontname="Liberation Sans", fontsize=10];
+
+  arch [label="Lichess arhiva\nmesečni PGN (.zst)\njanuar 2018–2026"];
+  turnir [label="Lichess arena turnir\ntournament.pgn"];
+
+  subgraph cluster_orch { label="Airflow 3.3.2 standalone"; style=filled; color="#eeeeee";
+    ingest [label="DAG raw_ingestion (ručno)\ncreate_lakehouse, učitavanje 9 meseci,\nprovera > 300 MB"];
+    batch [label="DAG batch_processing\n(pokreće ga učitana arhiva)"]; }
+  subgraph cluster_batch { label="Spark 4.2.0: master i 2 radnika (paketni poslovi)"; style=filled; color="#dbeafe";
+    transform [label="transform.py"]; curated [label="curated.py"]; questions [label="questions.py\n10 pitanja"]; }
+  subgraph cluster_lake { label="HDFS 3.5.0 (2 datanode) + Delta Lake"; style=filled; color="#fef3c7";
+    raw [label="raw\nlichess_archive\ntournament_events"];
+    tr [label="transformed\ngames, moves"];
+    cur [label="curated\nopening_book, win_odds\nq01 – q10"]; }
+  sim [label="Simulator"];
+  kafka [label="Kafka 4.1.1 (KRaft)\ntournament.moves\ntournament.games"];
+  kui [label="Kafka UI"];
+  stream [label="stream.py\nSpark Structured Streaming\nsirove poruke, događaji,\n5 obrada toka", style=filled, fillcolor="#ffedd5"];
+  subgraph cluster_serv { label="PostgreSQL 17.7 (jedan server)"; style=filled; color="#dcfce7";
+    serving [label="baza serving\nq01 – q10, live_*"]; meta [label="baze airflow i metabase"]; }
+  mb [label="Metabase\ndve kontrolne table"];
+
+  arch -> ingest [label="HTTP"];
+  ingest -> raw [label="WebHDFS"];
+  ingest -> batch [label="asset", style=dashed];
+  batch -> transform [style=dashed, lhead=cluster_batch];
+  raw -> transform -> tr;
+  tr -> curated -> cur;
+  tr -> questions -> cur;
+  questions -> serving;
+  turnir -> sim; sim -> kafka [label="JSON"];
+  kafka -> kui;
+  kafka -> stream;
+  stream -> raw [label="sirove poruke", constraint=false];
+  cur -> stream [label="spajanje sa istorijom"];
+  stream -> serving [label="upsert"];
+  serving -> mb;
+  meta -> mb [dir=none, style=dashed];
+}

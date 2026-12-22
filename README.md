@@ -91,7 +91,7 @@ Po postupku sa predavanja: prvo pitanja i posledice po arhitekturu, a tek onda t
 |---|---|
 | Koliko brzo strimer mora da dobije podatak? Procena je nekoliko sekundi. | Strimer, posle probe na turniru |
 | Koliko istovremenih korisnika ima na vrhuncu? | Strimer, prema broju saradnika na prenosu |
-| Da li istorija i tok važe kao različiti izvori, pošto oba potiču iz Lichess otvorene baze? | Potvrđeno: važe, jer su formati različiti (PGN fajlovi i JSON tok) |
+| Da li istorija i tok važe kao različiti izvori, pošto oba potiču iz Lichess otvorene baze? | Odobreno od strane profesora: oba skupa se prihvataju (PGN fajlovi i JSON tok) |
 | Da li je uzorak od 100.000 partija mesečno dovoljan? | Trener, posle prvih rezultata |
 
 **Teme za kasnije:**
@@ -124,6 +124,8 @@ Po postupku sa predavanja: prvo pitanja i posledice po arhitekturu, a tek onda t
 ---
 
 ## 4. Dijagram sistema
+
+Dijagram trenutnog stanja (KT3): [docs/Dijagram_Arhitekture_KT3.png](docs/Dijagram_Arhitekture_KT3.png).
 
 ```mermaid
 flowchart TB
