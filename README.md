@@ -1,10 +1,10 @@
-# ♟️ KT2: Arhitektura sistema
+# Šahovska otvaranja: istorija i igra uživo
 
-**Šahovska otvaranja: istorija i igra uživo** · Papp Tamas · E2 25-2026
+Projekat iz predmeta Arhitektura sistema velikih skupova podataka · Papp Tamas · E2 25-2026
 
-Sistem poredi dve stvari: šta o otvaranjima i šansama za pobedu govori **arhiva od nekoliko stotina hiljada online partija** i šta se upravo dešava na **turniru na kom se sve partije prate istovremeno**.
+Sistem poredi dve stvari: šta o otvaranjima i šansama za pobedu govori **arhiva od oko 900.000 online partija** i šta se upravo dešava na **turniru na kom se sve partije prate istovremeno**.
 
-**Sadržaj:** [Promena od KT1](#1-šta-se-promenilo-od-kt1) · [Sesija projektovanja](#2-sesija-projektovanja-arhitekture-ads) · [Izbor arhitekture](#3-izbor-arhitekture) · [Dijagram](#4-dijagram-sistema) · [Komponente](#5-komponente-i-njihova-zaduženja) · [Skladište](#6-jezersko-skladište) · [Paketni tok](#7-paketni-tok) · [Tok sa turnira](#8-tok-sa-turnira) · [Pokretanje](#9-pokretanje) · [Plan za KT3](#10-šta-ostaje-za-kt3)
+**Sadržaj:** [Promena od KT1](#1-šta-se-promenilo-od-kt1) · [Sesija projektovanja](#2-sesija-projektovanja-arhitekture-ads) · [Izbor arhitekture](#3-izbor-arhitekture) · [Dijagram](#4-dijagram-sistema) · [Komponente](#5-komponente-i-njihova-zaduženja) · [Skladište](#6-jezersko-skladište) · [Paketni tok](#7-paketni-tok) · [Tok sa turnira](#8-tok-sa-turnira) · [Pokretanje](#9-pokretanje) · [Šta je urađeno](#10-šta-je-urađeno)
 
 ---
 
@@ -26,7 +26,7 @@ Oba skupa potiču iz Lichess otvorene baze. Istorija su januarske arhive od 2018
 
 Po postupku sa predavanja: prvo pitanja i posledice po arhitekturu, a tek onda tehnologije. Persone su u ulozi zainteresovanih strana.
 
-> Ceo upitnik sa predavanja *01 ASVSP Uvod* (slajdovi 108–116), sa svim pitanjima P1.1–P4.5, otkrivanjem, rezultatom na tabli i vezom odluka [O1]–[O12] sa dijagramom, nalazi se u [predaja/Sesije_Projektovanja.pdf](predaja/Sesije_Projektovanja.pdf). Ovde je kraća verzija.
+> Ceo upitnik sa predavanja *01 ASVSP Uvod* (slajdovi 108–116), sa svim pitanjima P1.1–P4.5, otkrivanjem, rezultatom na tabli i vezom odluka [O1]–[O12] sa dijagramom, nalazi se u [predaja/Sesije_Projektovanja.pdf](KT2/predaja/Sesije_Projektovanja.pdf). Ovde je kraća verzija.
 
 ### Ko šta traži
 
@@ -53,7 +53,7 @@ Po postupku sa predavanja: prvo pitanja i posledice po arhitekturu, a tek onda t
 | Pitanje | Odgovor | Posledica po arhitekturu |
 |---|---|---|
 | Nerelacioni podaci? | Da, PGN tekst i JSON | **Potrebno je jezero podataka** |
-| Koliko podataka? | Oko 1 GB, uz mogućnost rasta | Particionisanje po mesecu |
+| Koliko podataka? | Oko 2 GB, uz mogućnost rasta | Particionisanje po mesecu |
 | Postoje li tokovi? | Da, potezi sa turnira | **Potrebni su Kafka i obrada tokova** |
 | Koliki je dnevni uvoz? | Arhiva jednokratno, turnir desetine hiljada događaja | Dovoljan je jedan Kafka broker |
 | Gde su izvori? | Na internetu | Uvlačenje preko HTTP-a |
@@ -91,12 +91,11 @@ Po postupku sa predavanja: prvo pitanja i posledice po arhitekturu, a tek onda t
 |---|---|
 | Koliko brzo strimer mora da dobije podatak? Procena je nekoliko sekundi. | Strimer, posle probe na turniru |
 | Koliko istovremenih korisnika ima na vrhuncu? | Strimer, prema broju saradnika na prenosu |
-| Da li istorija i tok važe kao različiti izvori, pošto oba potiču iz Lichess otvorene baze? | Asistent na predmetu |
-| Da li je uzorak od 50.000 partija mesečno dovoljan? | Trener, posle prvih rezultata |
+| Da li istorija i tok važe kao različiti izvori, pošto oba potiču iz Lichess otvorene baze? | Potvrđeno: važe, jer su formati različiti (PGN fajlovi i JSON tok) |
+| Da li je uzorak od 100.000 partija mesečno dovoljan? | Trener, posle prvih rezultata |
 
 **Teme za kasnije:**
 
-- Koliko partija mora da sadrži pozicija da bi se smatrala teorijom? Prag *N* se bira u KT3, na osnovu podataka.
 - Da li šanse iz partija svih kontrola vremena važe za turnirske partije? Zato se poredi **udeo preostalog vremena**, a ne broj sekundi. Rezultat se i tada tumači oprezno.
 
 ---
@@ -181,7 +180,7 @@ Verzije su iste kao na vežbama.
 | **Kafka UI** | `provectuslabs/kafka-ui:v0.7.2` | Pregled tema i poruka | Tok se vidi bez komandne linije |
 | **Simulator** | `python:3.11-slim-bullseye` | Pušta partije turnira kao da se igraju | Ponovljiv prikaz toka |
 | **Airflow** | `apache/airflow:3.3.2-python3.10` | Pokreće učitavanje i paketne poslove | Redosled, ponovni pokušaji i pregled izvršavanja |
-| **PostgreSQL** | `postgres:17.7` | Uslužna baza; odvojena instanca čuva metapodatke alata | Rezultati su mali i agregirani, a Metabase ga direktno podržava |
+| **PostgreSQL** | `postgres:17.7` | Uslužna baza `serving`; na istom serveru su i baze sa metapodacima Airflow-a i Metabase-a | Rezultati su mali i agregirani, a Metabase ga direktno podržava |
 | **Metabase** | `metabase/metabase:v0.65.2.2` | Kontrolne table za obe persone | Ne traži znanje SQL-a |
 
 <details>
@@ -223,7 +222,7 @@ hdfs://namenode:9000/lake
 | 🥇 **Curated** | Oblikovana prema pitanjima | `opening_book` | pozicija: broj partija i ishodi |
 | | | `win_odds` | vreme i materijal: broj pobeda, remija i poraza |
 
-Tabele za preostala paketna pitanja dodaju se u curated zonu u KT3, zajedno sa upitima koji ih pune.
+Odgovori na deset paketnih pitanja su takođe tabele u curated zoni (`q01_results_by_opening` do `q10_clock_and_material`), a kopije su im u PostgreSQL-u.
 
 ### Ključ koji povezuje dva sveta
 
@@ -248,11 +247,19 @@ flowchart LR
 ```
 
 - **Ručni početak.** DAG se pokreće dugmetom u Airflow-u, pa podizanje sistema ne učitava podatke (kao što se traži na odbrani KT2).
-- **Koji podaci.** Januar svake godine od 2018. do 2026, po 50.000 partija, ukupno oko 1 GB. Arhiva sadrži vreme na satu tek od aprila 2017, zato se ne ide dalje u prošlost.
+- **Koji podaci.** Januar svake godine od 2018. do 2026, po 100.000 partija, ukupno oko 2 GB. Arhiva sadrži vreme na satu tek od aprila 2017, zato se ne ide dalje u prošlost.
 - **Bez lokalnih kopija.** Fajl se raspakuje u hodu, upisuje u HDFS i prekida posle zadatog broja partija.
 - **Bezbedno ponavljanje.** Fajl dobija konačno ime tek kada je ceo. Već učitani meseci se preskaču.
 
-> ⚠️ **Ograničenje:** prvih 50.000 partija u mesecu nije slučajan uzorak, već početak prvog dana u mesecu. Uzorak se povećava promenljivom `GAMES_PER_MONTH`.
+Kada se arhiva učita, Airflow sam pokreće drugi DAG, `batch_processing`:
+
+| Zadatak | Posao | Rezultat |
+|---|---|---|
+| `transform` (9 puta) | `transform.py` | PGN jednog meseca postaje redovi u tabelama `games` i `moves`. Svaka partija se odigrava pomoću biblioteke `chess`, a posao proverava da se broj poteza u obe tabele slaže |
+| `curated` | `curated.py` | `opening_book` i `win_odds`, dve tabele sa kojima se spaja tok |
+| `questions` (10 puta) | `questions.py` | Po jedna tabela za svako pitanje, u curated zoni i u PostgreSQL-u |
+
+> ⚠️ **Ograničenje:** prvih 100.000 partija u mesecu nije slučajan uzorak, već početak prvog dana u mesecu. Uzorak se povećava promenljivom `GAMES_PER_MONTH`.
 
 ### Pitanja za paketnu obradu i window funkcije
 
@@ -269,9 +276,9 @@ Analitičke window funkcije koristi **8 od 10 pitanja**. Kod **5** njih (⭐) wi
 | 7 ⭐ | Najduži nizovi uzastopnih pobeda | `ROW_NUMBER`, razlika dva niza | „Ostrva”: svaki niz pobeda dobija svoju oznaku, pa se meri dužina |
 | 8 ⭐ | Na kom polupotezu partije napuštaju poznatu teoriju? | `COUNT OVER`, pa `MAX OVER` | Broj partija sa istom pozicijom, pa poslednji polupotez iznad praga *N* |
 | 9 | Otvaranja u kojima slabiji igrač najčešće pobeđuje | ne | Uslovna agregacija |
-| 10 ⭐ | Ishod partije prema preostalom vremenu i materijalu, po kontroli vremena | `LAG`, pa `NTILE` | Vreme potrošeno po potezu, pa podela preostalog vremena na grupe |
+| 10 ⭐ | Ishod partije prema preostalom vremenu i materijalu, po kontroli vremena | `LAG`, pa `NTILE` | Vreme potrošeno po potezu, pa podela preostalog vremena na decile |
 
-Rezultati pitanja 8 i 10 se pune u tabele `opening_book` i `win_odds`. Te dve tabele koristi i obrada toka sa turnira.
+Prag *N* za teoriju (pitanje 8) je 50 partija.
 
 ---
 
@@ -315,7 +322,7 @@ Ključ `game_id` šalje sve poteze jedne partije u istu particiju, pa njihov red
 ```json
 {
   "event": "move",
-  "tournament": "<oznaka turnira>",
+  "tournament": "<oznaka turnira> 2026-12-18 10:00:00",
   "game_id": "<oznaka partije>",
   "time_control": "600+0",
   "white": "igrac_beli",
@@ -335,25 +342,32 @@ Ključ `game_id` šalje sve poteze jedne partije u istu particiju, pa njihov red
 
 </details>
 
-### Kako arhitektura odgovara na pitanja u realnom vremenu
+### Pet obrada toka (`stream.py`)
 
-| # | Pitanje, za svakog učesnika | Šta se koristi |
-|:---:|---|---|
-| 1 | Kako igra u vremenskoj nuždi? | Klizni prozor nad satovima i potezima |
-| 2 | Da li više voli lovce ili skakače? | Agregacija poteza po igraču |
-| 3 | Koje figure najviše koristi? | Agregacija po figuri i boji, u prozorima |
-| 4 | Kolike su mu šanse sa ovim vremenom i materijalom? | Spajanje toka sa tabelom `win_odds` |
-| 5 | Kakav mu je repertoar otvaranja? | Spajanje toka sa `opening_book` i spajanje poteza sa krajem partije |
+| # | Pitanje, za svakog učesnika | Obrada | Tabela |
+|:---:|---|---|---|
+| 1 | Kako igra u vremenskoj nuždi? | Klizni prozor od 5 minuta na svaki minut: vreme po potezu, uzimanja i šahovi, posebno ispod 10% vremena | `live_time_pressure` |
+| 2 | Da li više voli lovce ili skakače? | Agregacija poteza lovcem i skakačem, i poteza sa oba lovca | `live_minor_pieces` |
+| 3 | Koje figure najviše koristi? | Agregacija po figuri i boji, u uzastopnim prozorima od 5 minuta | `live_pieces` |
+| 4 | Kolike su mu šanse sa ovim vremenom i materijalom? | Spajanje toka sa istorijom, tabela `win_odds` | `live_chances` |
+| 5 | Kakav mu je repertoar otvaranja? | Spajanje toka sa istorijom (`opening_book`), pa spajanje dva toka: poteza i kraja partije | `live_repertoire` |
+
+Rezultati se upisuju kao *upsert* po primarnom ključu, pa ponovljen mikro-paket ne menja rezultat. Svako pokretanje simulatora ima svoju oznaku, a kontrolna tabla prikazuje poslednje.
+
+> **Napomena:** prozori se mere vremenom slanja poruke. Uz `SPEED=10` prozor od 5 minuta obuhvata 50 minuta turnira.
 
 ---
 
 ## 9. Pokretanje
 
-Potrebni su Docker sa Compose dodatkom, oko 10 GB slobodne memorije i oko 15 GB diska.
+Potrebni su Docker sa Compose dodatkom, oko 10 GB slobodne memorije i oko 20 GB diska.
 
 ```bash
+cd KT2
+cp .env.example .env                    # upisati dve lozinke
 docker compose up -d --build             # ceo sistem, bez učitavanja podataka
-# učitavanje arhive: Airflow → DAG raw_ingestion → Trigger
+# istorija: Airflow → DAG raw_ingestion → Trigger; obrada se zatim pokreće sama
+python3 metabase/setup.py                # nalog i dve kontrolne table, posle paketne obrade
 docker compose up -d --build simulator   # početak turnira, kada je sistem spreman
 # ubrzano: SPEED=60 docker compose up -d --build simulator
 docker compose down                      # gašenje, podaci ostaju
@@ -368,15 +382,13 @@ docker compose down                      # gašenje, podaci ostaju
 | Kafka UI | <http://localhost:8092> | Potezi dok stižu |
 | Metabase | <http://localhost:3000> | Kontrolne table |
 
-**Povezivanje Metabase-a** (jednom, pri prvom otvaranju): tip `PostgreSQL`, host `postgres`, port `5432`, baza `serving`, korisnik `chess`, lozinka iz fajla `.env`. Pogled `live_board` prikazuje trenutno stanje svake table.
-
-Umesto ručnog podešavanja može `python3 metabase/setup.py`: napravi admin nalog (`admin@chess.local`, lozinka iz fajla `.env`), vezu ka bazi `serving` i tablu "Turnir uživo" koja se osvežava na 10 s.
+**Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Trener: istorija otvaranja“ i „Strimer: turnir uživo“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
 
 **Podešavanja** se navode ispred komande:
 
 | Promenljiva | Podrazumevano | Značenje |
 |---|---|---|
-| `GAMES_PER_MONTH` | `50000` | Broj partija po mesecu arhive |
+| `GAMES_PER_MONTH` | `100000` | Broj partija po mesecu arhive |
 | `SPEED` | `1` | Koliko puta turnir teče brže |
 
 <details>
@@ -385,11 +397,12 @@ Umesto ručnog podešavanja može `python3 metabase/setup.py`: napravi admin nal
 ```text
 KT2/
 ├── docker-compose.yml          svi servisi
-├── airflow/dags/               učitavanje arhive u sirovu zonu
-├── spark/jobs/                 definicija tabela i uvlačenje toka
+├── .env.example                 lozinke koje treba zadati
+├── airflow/dags/               raw_ingestion i batch_processing
+├── spark/jobs/                 definicija tabela, paketni poslovi i obrada toka
 ├── simulator/                  simulator i kopija turnira
-├── serving/init.sql            tabela i pogled uslužne baze
-├── postgres/init.sql           baza za metapodatke alata
+├── postgres/init.sql           tri baze, tabele i pogledi za tok
+├── metabase/setup.py           kontrolne table
 └── predaja/                    fajlovi za Canvas: Prezentacija_KT1.pdf,
                                 Dijagram_Arhitekture.png, Sesije_Projektovanja.pdf
 ```
@@ -398,16 +411,15 @@ KT2/
 
 ---
 
-## 10. Šta ostaje za KT3
+## 10. Šta je urađeno
 
-| Deo | KT2 | KT3 |
-|---|---|---|
-| Kontejneri | Definisani svi | |
-| Skladište | Zone i šeme tabela, punjenje sirove zone | Punjenje zone transformacija i curated zone |
-| Paketna obrada | Pitanja i window funkcije određeni | 10 upita: 8 sa window funkcijama, od toga 5 složenijih |
-| Obrada toka | Simulacija turnira i uvlačenje poteza | 5 obrada, spajanja i vremenski prozori |
-| Orkestracija | DAG za učitavanje | DAG za paketne poslove |
-| Vizualizacija | Metabase i baza `serving` | Kontrolne table za obe persone |
+| Zahtev | Gde |
+|---|---|
+| Tri zone i automatsko učitavanje | `create_lakehouse.py`, DAG `raw_ingestion` |
+| 10 paketnih pitanja, 8 sa window funkcijama | `questions.py` |
+| 5 obrada toka, spajanja i vremenski prozori | `stream.py` |
+| Orkestracija obrade | DAG `batch_processing` |
+| Vizualizacija | Metabase, dve kontrolne table |
 
 ---
 
