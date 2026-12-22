@@ -1,0 +1,13 @@
+# docker compose run --rm --no-deps -v ./airflow:/t:ro -w /t -e PYTHONPATH=/t/dags airflow python3 test_archive.py
+from archive import blocks, first_games
+
+game = [b'[Event "x"]\n', b"\n", b"1. e4 1-0\n", b"\n"]
+assert list(first_games(iter(game * 3), 2)) == game * 2
+assert b"".join(blocks(iter(game), size=5)) == b"".join(game)
+try:
+    list(first_games(iter(game * 2), 2))
+except ValueError:
+    pass
+else:
+    raise AssertionError("prekinut izvor mora da prijavi grešku")
+print("OK")

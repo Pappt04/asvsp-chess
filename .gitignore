@@ -1,0 +1,12 @@
+AGENTS.md
+*.pgn.zst
+__pycache__/
+KT1/*.aux
+KT1/*.fdb_latexmk
+KT1/*.fls
+KT1/*.log
+KT1/*.nav
+KT1/*.out
+KT1/*.snm
+KT1/*.synctex.gz
+KT1/*.toc

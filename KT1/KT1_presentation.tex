@@ -1,0 +1,182 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[serbian]{babel}
+\usepackage{lmodern}
+\usepackage{booktabs,tabularx,array}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage{graphicx}
+\usepackage{skak}
+\hypersetup{colorlinks=true,urlcolor=accent,linkcolor=accent}
+\definecolor{ink}{HTML}{1B2A3A}
+\newcommand{\lichesslogo}{\begin{tikzpicture}[remember picture,overlay]\node[anchor=north east,inner sep=0pt,xshift=-3mm,yshift=-2mm] at (current page.north east){\includegraphics[height=8mm]{lichess-logo.png}};\end{tikzpicture}}
+\usetheme{metropolis}
+\setbeamertemplate{navigation symbols}{}
+\definecolor{accent}{HTML}{2F5D8A}
+\setbeamercolor{frametitle}{bg=accent}
+\setbeamercolor{progress bar}{fg=accent}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\tsmall}{\fontsize{8.5}{10.5}\selectfont}
+
+\title{Šahovska otvaranja: istorija i igra uživo}
+\subtitle{Lichess arhiva partija u poređenju sa Lichess partijama uživo}
+\author{Papp Tamas}
+\institute{E2 25-2026}
+
+\begin{document}
+\begin{frame}[plain,t]
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[ink] (current page.north west) rectangle (current page.south east);
+  % checkerboard strip along the left edge
+  \foreach \r in {0,...,7}{\foreach \c in {0,1}{
+    \pgfmathparse{mod(\r+\c,2)==0 ? 1 : 0}
+    \ifnum\pgfmathresult=1 \fill[white,opacity=0.9] ([xshift=\c*8mm,yshift=-\r*8mm-0mm]current page.north west) rectangle ++(8mm,-8mm);
+    \else \fill[accent] ([xshift=\c*8mm,yshift=-\r*8mm]current page.north west) rectangle ++(8mm,-8mm);\fi}}
+  \node[anchor=west,text=white,align=left,text width=0.44\paperwidth] at ([xshift=22mm,yshift=2mm]current page.west)
+    {{\huge\bfseries Šahovska otvaranja:\\istorija i igra uživo}\\[4mm]
+     {\large Lichess arhiva partija u poređenju sa\\Lichess partijama uživo}\\[8mm]
+     {\normalsize Papp Tamas}\\[1mm]
+     {\small\color{white!70!ink} E2 25-2026}};
+  \node[anchor=center,fill=white,rounded corners=2pt,inner sep=2mm] at ([xshift=-28mm,yshift=-4mm]current page.east)
+    {\fontsize{14}{14}\selectfont \newgame\hidemoves{1. e4 e5 2. Nf3 Nc6 3. Bb5 a6}\showboard};
+  \node[anchor=north east,inner sep=0pt,xshift=-5mm,yshift=-5mm,fill=white,circle] at (current page.north east){\includegraphics[height=9mm]{lichess-logo.png}};
+\end{tikzpicture}
+\end{frame}
+
+\begin{frame}[t,shrink=8]{Domen i motivacija}\small
+\textbf{Domen.} Šahovska otvaranja u onlajn igri.
+\begin{itemize}
+  \item Lichess objavljuje svoje rejting partije kao mesečne PGN arhive (\href{https://database.lichess.org/}{database.lichess.org}).
+  \item Partije se istovremeno igraju i uživo, uglavnom uz brzu kontrolu vremena.
+\end{itemize}
+\begin{alertblock}{Ključno pitanje}
+Šta istorija govori o otvaranjima i o šansama pod pritiskom vremena i materijala, i kako se to primenjuje na partiju koja se igra uživo?
+\end{alertblock}
+\textbf{Motivacija}
+\begin{itemize}
+  \item Treneri i kreatori sadržaja ručno porede baze podataka i nemaju uvid u to šta se trenutno igra uživo.
+  \item Arhiva je velika i statična, a tok uživo je neprekidan i aktuelan.
+  \item Paketna obrada ponavlja milione arhiviranih partija, a obrada toka spaja događaje uživo sa rezultatom paketne obrade.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[t]{Persona 1: trener šahovskog kluba}\small
+\textbf{Pozadina.} 41 godina, klupski trener. Trenira oko 25 juniora i odraslih (rejting otprilike 1400-2000) i svake nedelje priprema novu lekciju o otvaranjima.
+\vspace{1mm}
+
+\textbf{Interesovanja.} Pouzdani repertoari otvaranja, šta biraju jaki igrači, aktuelne lekcije.
+\vspace{1mm}
+
+\textbf{Svakodnevne potrebe.} Gradi repertoare iz knjiga i baza, ali ih poredi ručno. Želi da zna koja su otvaranja pouzdana, koja su moderna ili u opadanju i koliko duboko ide teorija.
+\vspace{1mm}
+
+\textbf{Podaci od interesa.} Rezultati po otvaranju, popularnost kroz vreme, dubina teorije, statistika igrača.
+\vspace{1mm}
+
+\end{frame}
+
+\begin{frame}[t,shrink=6]{Persona 2: šahovski strimer i komentator}\small
+\textbf{Pozadina.} 29 godina, strimuje šah za nekoliko hiljada gledalaca. Komentariše partije uživo dok se igraju.
+\vspace{1mm}
+
+\textbf{Fokus.} \emph{Trenutna} partija i igrači u njoj. Potrebna joj je statistika u realnom vremenu, po igraču, dok je u programu uživo.
+\vspace{1mm}
+
+\textbf{Svakodnevne potrebe.} Da komentar potkrepi činjenicama uživo o igraču za tablom, u roku od nekoliko sekundi nakon svakog poteza.
+\vspace{1mm}
+
+\end{frame}
+
+\begin{frame}{Primarni skup podataka: Lichess otvorena baza}\lichesslogo
+\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\textbf{Izvor} & \href{https://database.lichess.org/}{database.lichess.org}\\[2mm]
+\textbf{Sadržaj} & Igrači, rejtinzi, datum, kontrola vremena, rezultat, ECO kod i naziv otvaranja, lista poteza sa oznakama vremena na satu\\[2mm]
+\textbf{Format} & PGN tekst, kompresovan (\texttt{.pgn.zst})\\[2mm]
+\textbf{Učitavanje} & Automatsko preuzimanje izabranih mesečnih fajlova\\[2mm]
+\textbf{Veličina} & Nekoliko meseci, izabranih tako da znatno prelaze 300 MB\\[2mm]
+\textbf{Uloga} & Osnovna ,,knjiga otvaranja`` i istorijska statistika
+\end{tabularx}
+\end{frame}
+
+\begin{frame}{Drugi skup podataka: Lichess API uživo}\lichesslogo
+\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\textbf{Izvor} & Lichess API uživo, \href{https://lichess.org/api}{lichess.org/api}\\[2mm]
+\textbf{Sadržaj} & FEN pozicija, poslednji potez, satovi, igrači, rejtinzi, status partije\\[2mm]
+\textbf{Format} & JSON / NDJSON tok događaja\\[2mm]
+\textbf{Učitavanje} & Neprekidni potrošači: partije praćenih igrača i TV tokovi po kontroli vremena\\[2mm]
+\textbf{Intenzitet} & Neprekidan tok, nizak do umeren broj događaja\\[2mm]
+\textbf{Uloga} & Ponašanje uživo poredi se sa osnovnom linijom
+\end{tabularx}
+\end{frame}
+
+\begin{frame}[t]{Povezivanje dva skupa podataka}
+\small
+Oba izvora opisuju šahovsku poziciju, pa je normalizovana pozicija ključ za spajanje.
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,
+  box/.style={draw,rounded corners,fill=accent!10,align=center,font=\scriptsize,minimum height=8mm,text width=3.9cm},
+  key/.style={draw,rounded corners,fill=accent,text=white,align=center,font=\scriptsize\bfseries,minimum height=8mm,text width=3.6cm},
+  every path/.style={->}]
+\node[box] (a1) at (0,0.8) {Arhivirana partija (PGN)\\\texttt{1. e4 e5 2. Nf3 Nc6}};
+\node[box] (a2) at (4.7,0.8) {Ponavljanje partije,\\FEN nakon svakog poteza};
+\node[box] (b1) at (0,-0.35) {Događaj uživo\\FEN, potez, satovi};
+\node[box] (b2) at (4.7,-0.35) {Uklanjanje brojača poteza\\};
+\node[key] (k) at (9.5,0.22) {Ključ pozicije\\raspored figura, igrač na potezu, rokada, en passant};
+\draw (a1)--(a2); \draw (a2)--(k); \draw (b1)--(b2); \draw (b2)--(k);
+\end{tikzpicture}
+\end{center}
+
+\textbf{Primer ključa} (nakon 1.\,e4 e5 2.\,Nf3 Nc6):\\
+{\scriptsize\texttt{r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -}}
+\end{frame}
+
+\begin{frame}{Persona 1: pitanja za paketnu obradu}
+\tsmall
+\begin{tabularx}{\textwidth}{@{}c Y@{}}
+\toprule
+\# & \textbf{Pitanje}\\
+\midrule
+1 & Procenat pobeda belog, remija i pobeda crnog po ECO porodici, podeljeno po rejting grupama ($<$1800, 1800--2199, 2200+)\\[1mm]
+2 & Koje su porodice otvaranja dobile ili izgubile popularnost iz godine u godinu (udeo u partijama te godine)?\\[1mm]
+3 & Deset najigranijih porodica otvaranja po godini; koliko je rang lista stabilna?\\[1mm]
+4 & Prosečna dužina partije po ECO porodici, rezultatu i rejting grupi\\[1mm]
+5 & Udeo remija kroz godine i njegova zavisnost od razlike u rejtingu\\[1mm]
+6 & Igrači sa najboljim rezultatom sa belim i crnim po porodici otvaranja (min. broj partija), rangirani unutar porodice\\[1mm]
+7 & Najduži nizovi uzastopnih pobeda igrača, poređani po datumu partije\\[1mm]
+8 & Na kom polupotezu partije napuštaju poznatu teoriju (poslednja pozicija viđena u $\ge N$ partija), po ECO porodici?\\[1mm]
+9 & Otvaranja u kojima igrači sa 100+ poena nižim rejtingom najčešće pobeđuju bolje rangirane\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+\begin{frame}{Persona 2: paketna pitanja i pitanja u realnom vremenu}
+\tsmall
+\begin{tabularx}{\textwidth}{@{}c Y@{}}
+\toprule
+\# & \textbf{Paketno pitanje}\\
+\midrule
+10 & Udeo pobeda, remija i poraza po preostalom vremenu na satu i materijalnom odnosu, po kontroli vremena\\
+\midrule[\heavyrulewidth]
+\# & \textbf{Pitanja u realnom vremenu}\\
+\midrule
+1 & Kako igrač igra u vremenskoj nuždi? (vreme po potezu, udeo uzimanja i šahova, malo vs. normalno vreme)\\[1mm]
+2 & Da li preferira lovce ili skakače? (udeo poteza lovcem i skakačem, par lovaca zadržan ili razmenjen)\\[1mm]
+3 & Koje figure najviše koristi? (potezi po tipu figure i boji)\\[1mm]
+4 & Koje su njegove praktične šanse za pobedu sa X vremena i Y figura?\\[1mm]
+5 & Kakav je njegov repertoar otvaranja? (ECO stablo po boji, učestalost, rezultati)\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+\begin{frame}[shrink=3]{Rezime}
+\begin{itemize}
+  \item \textbf{Pitanje:} šta govori istorija i kako se primenjuje na partiju koja se igra uživo?
+  \item \textbf{Podaci:} Lichess PGN arhiva + Lichess API uživo, povezani normalizovanim FEN ključem.
+  \item \textbf{Korisnici:} Persona 1 (trener, istorija, paketna obrada) i Persona 2 (strimer, trenutna igra, realno vreme).
+\end{itemize}
+\vspace{2mm}
+\centering \large Hvala na pažnji, pitanja?
+\end{frame}
+\end{document}
