@@ -30,7 +30,7 @@ FILTERS = {
     "Streamer: live tournament": {"player": "Player"},
 }
 # Klik na kolonu postavlja filter, pa tabla pokaže izabrano: kolona -> filter
-CLICKS = {"Opening": "opening", "Position": "show", "Game": "show"}
+CLICKS = {"Opening": "opening", "Position": "show", "Game": "show", "Player": "player"}
 
 
 def chart(x, *y, series=None):

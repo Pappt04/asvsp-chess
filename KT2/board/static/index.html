@@ -22,7 +22,7 @@
   #tabs { display: flex; } #tabs button { flex: 1; padding: 8px 4px; text-align: center; border-bottom: 2px solid #ddd; }
   #tabs button[aria-pressed=true] { border-color: #2f6f4f; font-weight: 700; }
   #who { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 8px 0; } #who select { flex: 1 1 100%; min-width: 0; width: 100%; font: inherit; padding: 4px; }
-  #who[hidden] { display: none; }
+  #who[hidden] { display: none; } #pinned { flex: 1 1 100%; }
   #who button { flex: 1; text-align: center; border: 1px solid #bbb; border-radius: 3px; padding: 3px; }
   #who button[aria-pressed=true] { background: #2f6f4f; color: #fff; border-color: #2f6f4f; }
   #games button.variation { padding-left: 20px; } #games button:disabled { cursor: default; }
@@ -55,7 +55,7 @@
 </style>
 <section id="list">
   <div id="tabs"><button>Live games</button><button>Openings</button><button>Player</button></div>
-  <div id="who" hidden><select id="player" aria-label="Player"></select><button>White</button><button>Black</button></div>
+  <div id="who" hidden><select id="player" aria-label="Player"></select><span id="pinned" hidden></span><button>White</button><button>Black</button></div>
   <input id="search" type="search">
   <button id="follow" hidden>Follow the top-rated game</button>
   <div id="games"></div>
@@ -89,6 +89,7 @@ const board = new Chessboard($("board"), {
 })
 
 let exploring = false  // false = partija uživo, true = istraživanje otvaranja; tada je data.moves izabrani niz poteza
+let pinned = null  // igrač koga određuje kontrolna tabla
 let scout = null, color = "white", opened = null  // igrač koji se analizira, njegova boja, partija izabrana na kontrolnoj tabli
 let openings = [], family = null, chosen = null
 let games = [], current = null, data = {moves: [], chances: []}
@@ -198,7 +199,7 @@ async function showPlayer(name, side = "white", what = "") {
     $("player").replaceChildren(...all.map(p => new Option(`${p.player} (${p.games.toLocaleString("en")} games)`, p.player)))
     if (!all.length) throw new Error("player analysis has not run yet")
   }
-  scout = name ?? $("player").options[0].value
+  scout = name ?? pinned ?? $("player").options[0].value
   $("player").value = scout
   // izbor na kontrolnoj tabli može biti partija prethodno izabranog igrača
   const shown = what ? await api("show", {what, player: scout}).catch(() => { what = ""; return {moves: []} }) : {moves: []}
@@ -371,6 +372,11 @@ const refresh = async () => { if (!exploring) await loadGames().then(loadGame).c
 const loop = async () => { await refresh(); setTimeout(loop, 2000) }
 const wanted = new URLSearchParams(location.search)
 if (wanted.get("player") && wanted.get("player") !== "null") {
+  if (window !== parent) {  // na kontrolnoj tabli igrača bira samo njen filter, jer od njega zavise i sve statistike
+    pinned = wanted.get("player")
+    $("player").hidden = true; $("pinned").hidden = false
+    $("pinned").append(el("b", pinned), el("div", "Change with the Player filter at the top of the page", "muted"))
+  }
   exploring = true
   const what = wanted.get("show")
   showPlayer(wanted.get("player"), "white", what === "null" ? "" : what ?? "").catch(fail)
