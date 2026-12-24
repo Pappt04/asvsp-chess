@@ -370,8 +370,8 @@ cp .env.example .env                    # upisati dve lozinke
 docker compose up -d --build             # ceo sistem, bez učitavanja podataka
 # istorija: Airflow → DAG raw_ingestion → Trigger; obrada se zatim pokreće sama
 python3 metabase/setup.py                # nalog i dve kontrolne table, posle paketne obrade
-docker compose up -d --build simulator   # početak turnira, kada je sistem spreman
-# ubrzano: SPEED=60 docker compose up -d --build simulator
+docker compose up -d --build stream simulator   # obrada toka i početak turnira, posle paketne obrade
+# ubrzano: SPEED=10 docker compose up -d --build stream simulator
 docker compose down                      # gašenje, podaci ostaju
 ```
 
