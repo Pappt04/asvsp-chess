@@ -76,7 +76,7 @@ FROM live_chances c JOIN live_board b USING (tournament, game_id) WHERE b.result
 REPERTOIRE = f"""SELECT player AS "Player", initcap(color) AS "Color", family AS "Opening", games AS "Games", score_pct AS "Score (%)"
 FROM player_repertoire WHERE true {PLAYER} ORDER BY games DESC, player LIMIT 10"""
 
-COLORS = {"series_settings": {"white": {"color": "#d9c7a3", "title": "White"}, "black": {"color": "#333333", "title": "Black"}}}
+COLORS = {"series_settings": {"white": {"color": "#d9c7a3", "title": "White"}, "black": {"color": "#5f6b7a", "title": "Black"}}}
 
 DASHBOARDS = {
     "Streamer: live tournament": {

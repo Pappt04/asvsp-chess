@@ -1,7 +1,7 @@
 """Kontrolne table za trenera."""
 from charts import chart, stacked
 
-GREEN, BROWN, GREY, DARK, LIGHT, RED = "#2f6f4f", "#b5835a", "#a5a5a5", "#333333", "#d9c7a3", "#b5493c"
+GREEN, BROWN, GREY, DARK, LIGHT, RED = "#2f6f4f", "#b5835a", "#a5a5a5", "#5f6b7a", "#d9c7a3", "#b5493c"
 TEXT = {"dashcard.background": False}  # tekst bez okvira
 PLAYERS = "SELECT player AS \"Player\", sum(games) AS \"Games\" FROM player_summary GROUP BY player ORDER BY 2 DESC, 1"
 # Vrsta partija koju igrač najviše igra: sat se ne može porediti između njih.
@@ -96,9 +96,14 @@ DASHBOARDS = {
               "card.description": "Blitz games only. Each line is a material balance in pawns: +3 or more means the player is at least a piece up."}, (12, 37, 12, 8)),
             ("## Players", "text", "## Players", TEXT, (0, 45, 24, 1)),
             ("Who scores best in each opening? (question 6)", "table",
-             "SELECT family AS \"Opening\", color AS \"Color\", place AS \"Rank\", player AS \"Player\", games AS \"Games\", "
-             "score_pct AS \"Score (%)\", avg_elo AS \"Rating\" FROM q06_best_players ORDER BY family, color, place",
-             {"card.description": "Players with the best score in each opening, as White or Black."}, (0, 46, 24, 8)),
+             "SELECT family AS \"Opening\", " + ", ".join(
+                 f"coalesce(max(player) FILTER (WHERE color = '{color}'), '-') AS \"Best player with {color.title()}\", "
+                 f"coalesce(max(round(score_pct)::int || '% in ' || games || ' games') FILTER (WHERE color = '{color}'), '-') AS \"Score with {color.title()}\""
+                 for color in ("white", "black")) +
+             " FROM q06_best_players LEFT JOIN (SELECT DISTINCT family, family_games FROM opening_variations) v USING (family) "
+             "WHERE place = 1 GROUP BY family, family_games ORDER BY family_games DESC NULLS LAST, family",
+             {"card.description": "One row per opening, most played first. Only players with at least 10 games in that opening and color count, "
+              "a dash means nobody has that many."}, (0, 46, 24, 8)),
             ("Who had the longest winning streaks? (question 7)", "table",
              "SELECT player AS \"Player\", wins AS \"Wins\", avg_elo AS \"Rating\", avg_opponent_elo AS \"Opponent rating\", "
              "first_win AS \"From\", last_win AS \"To\" FROM q07_win_streaks ORDER BY wins DESC LIMIT 50", {}, (0, 54, 24, 8)),
