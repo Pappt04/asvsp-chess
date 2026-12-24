@@ -41,7 +41,7 @@ DASHBOARDS = {
          "SELECT year::text AS godina, elo_gap AS razlika, draw_pct_3y AS remi FROM q05_draws ORDER BY year, elo_gap",
          chart("godina", "remi", series="razlika"), (10, 8, 14, 7)),
         ("4. Prosečan broj poteza po otvaranju, rejting 1800-2199", "row",
-         "SELECT family AS otvaranje, round(sum(avg_moves * games) / sum(games), 1) AS potezi FROM q04_game_length "
+         "SELECT family AS otvaranje, round((sum(avg_moves * games) / sum(games))::numeric, 1) AS potezi FROM q04_game_length "
          "WHERE rating_band = '1800-2199' GROUP BY family ORDER BY sum(games) DESC LIMIT 12",
          chart("otvaranje", "potezi"), (0, 15, 12, 8)),
         ("8. Koliko duboko ide teorija (polupotezi)", "row",

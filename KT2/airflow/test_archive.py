@@ -1,4 +1,4 @@
-# docker compose run --rm --no-deps -v ./airflow:/t:ro -w /t -e PYTHONPATH=/t/dags airflow python3 test_archive.py
+# docker run --rm --entrypoint python3 -v ./airflow:/t:ro -w /t -e PYTHONPATH=/t/dags chess-airflow:3.3.2 test_archive.py
 from archive import blocks, first_games
 
 game = [b'[Event "x"]\n', b"\n", b"1. e4 1-0\n", b"\n"]
