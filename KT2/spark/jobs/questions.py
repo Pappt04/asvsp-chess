@@ -127,9 +127,9 @@ QUESTIONS = {
         states AS (
             SELECT {TIME_CLASS} AS time_class, 100 * clock_seconds / base_seconds AS clock_pct,
                    previous_clock + increment_seconds - clock_seconds AS seconds_spent,
-                   CASE WHEN {MATERIAL_DIFF} <= -3 THEN '-3 i manje' WHEN {MATERIAL_DIFF} < 0 THEN '-1 do -2'
-                        WHEN {MATERIAL_DIFF} = 0 THEN 'jednako' WHEN {MATERIAL_DIFF} < 3 THEN '+1 do +2'
-                        ELSE '+3 i vise' END AS material,
+                   CASE WHEN {MATERIAL_DIFF} <= -3 THEN '-3 or less' WHEN {MATERIAL_DIFF} < 0 THEN '-1 to -2'
+                        WHEN {MATERIAL_DIFF} = 0 THEN 'even' WHEN {MATERIAL_DIFF} < 3 THEN '+1 to +2'
+                        ELSE '+3 or more' END AS material,
                    CASE WHEN result = '1/2-1/2' THEN 0.5 WHEN (result = '1-0') = (ply % 2 = 1) THEN 1.0 ELSE 0.0 END AS score
             FROM timed JOIN games USING (game_id)
             WHERE previous_clock IS NOT NULL AND base_seconds > 0 AND ply % 10 IN (0, 1)),

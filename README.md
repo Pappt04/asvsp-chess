@@ -384,7 +384,7 @@ docker compose down                      # gašenje, podaci ostaju
 | Kafka UI | <http://localhost:8092> | Potezi dok stižu |
 | Metabase | <http://localhost:3000> | Kontrolne table |
 
-**Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Trener: istorija otvaranja“ i „Strimer: turnir uživo“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
+**Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Coach: opening history“ i „Streamer: live tournament“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
 
 **Podešavanja** se navode ispred komande:
 
