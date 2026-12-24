@@ -30,10 +30,22 @@ SCORE = """count(*) AS games, round(100 * avg(int(score = 1)), 1) AS win_pct, ro
            round(100 * avg(expected), 1) AS expected_pct"""
 
 RESULTS = {
+    # Vreme po potezu: razlika dva uzastopna stanja istog sata, uz dodatak. Prvi potez nema prethodno stanje.
     "player_summary": f"""
-        SELECT player, color, time_class, {SCORE}, round(avg(elo)) AS avg_elo, round(avg(opponent_elo)) AS avg_opponent_elo,
-               min(played_at) AS first_game, max(played_at) AS last_game
-        FROM sides GROUP BY 1, 2, 3""",
+        WITH spent AS (
+            SELECT game_id, ply % 2 = 1 AS by_white,
+                   LAG(clock_seconds, 2) OVER (PARTITION BY game_id ORDER BY ply) - clock_seconds AS used
+            FROM steps),
+        times AS (
+            SELECT player, color, time_class, round(avg(if(by_white = (color = 'white'), seconds, NULL)), 1) AS move_seconds,
+                   round(avg(if(by_white <> (color = 'white'), seconds, NULL)), 1) AS opponent_move_seconds
+            -- protivnik može da pokloni vreme, pa razlika ume da bude negativna
+            FROM (SELECT *, if(used + increment_seconds >= 0, used + increment_seconds, NULL) AS seconds
+                  FROM spent JOIN sides USING (game_id)) GROUP BY 1, 2, 3)
+        SELECT * FROM (
+            SELECT player, color, time_class, {SCORE}, round(avg(elo)) AS avg_elo, round(avg(opponent_elo)) AS avg_opponent_elo,
+                   min(played_at) AS first_game, max(played_at) AS last_game
+            FROM sides GROUP BY 1, 2, 3) LEFT JOIN times USING (player, color, time_class)""",
 
     "player_openings": f"""
         SELECT *, round(100 * games / SUM(games) OVER (PARTITION BY player, color), 1) AS share_pct
@@ -86,24 +98,33 @@ RESULTS = {
                 FROM steps JOIN sides USING (game_id) WHERE ply <= {BOOK_PLIES} GROUP BY 1, 2, 3, 4))
         WHERE position_games >= 2""",
 
-    # Potezi koje igrač ponavlja, a donose mu manje nego što rejting predviđa; uz njih najbolji čest potez iz arhive.
+    # Potezi koje igrač ponavlja, a donose mu manje nego što rejting predviđa; uz njih učinak istog poteza kod svih igrača i
+    # najbolji čest potez iz arhive. Iznuđen nastavak (isti broj partija dva polupoteza kasnije) nije nova odluka.
     "player_weak_spots": f"""
         WITH own AS (
-            SELECT player, color, position_key, san, mode(line) AS line, count(*) AS games,
+            SELECT player, color, position_key, san, mode(line) AS line, mode(family) AS family, count(*) AS games,
+                   count_if(score = 1) AS wins, count_if(score = 0.5) AS draws, count_if(score = 0) AS losses,
                    round(100 * avg(score), 1) AS score_pct, round(100 * avg(expected), 1) AS expected_pct,
                    round(sum(expected - score), 1) AS points_lost
             FROM steps JOIN sides USING (game_id)
             WHERE ply BETWEEN 3 AND {BOOK_PLIES} AND (ply % 2 = 1) = (color = 'white')
             GROUP BY 1, 2, 3, 4 HAVING count(*) >= {MIN_SPOT_GAMES} AND sum(expected - score) >= 1),
+        everyone AS (
+            SELECT *, round(100 * (if(split(position_key, ' ')[1] = 'w', white_wins, black_wins) + draws / 2) / games, 1) AS pct
+            FROM next_moves WHERE games >= 100 AND share_pct >= 5),
         best AS (
-            SELECT position_key, san AS better_move, better_pct, share_pct AS better_share_pct FROM (
-                SELECT *, ROW_NUMBER() OVER (PARTITION BY position_key ORDER BY better_pct DESC, games DESC) AS place
-                FROM (SELECT *, round(100 * (if(split(position_key, ' ')[1] = 'w', white_wins, black_wins) + draws / 2) / games, 1)
-                             AS better_pct
-                      FROM next_moves WHERE games >= 100 AND share_pct >= 5))
-            WHERE place = 1)
-        SELECT player, color, line, san, games, score_pct, expected_pct, points_lost, better_move, better_pct, better_share_pct
-        FROM own LEFT JOIN best USING (position_key)""",
+            SELECT position_key, max_by(san, pct) AS better_move, max(pct) AS better_pct FROM everyone GROUP BY 1)
+        SELECT player, color, family, array_join(transform(split(line, ' '), (move, i) ->
+                   concat(if(i % 2 = 0, concat(int(i / 2 + 1), '. '), ''), move)), ' ') AS line,
+               concat(int(size(split(line, ' ')) / 2 + 1), if(color = 'white', '. ', '... '), san) AS move, san, games, wins, draws, losses, score_pct, expected_pct, points_lost,
+               pct AS everyone_pct, better_move, better_pct
+        FROM own LEFT JOIN best USING (position_key)
+        LEFT JOIN (SELECT position_key, san, pct FROM everyone) USING (position_key, san)
+        WHERE NOT EXISTS (
+            SELECT 1 FROM own AS earlier
+            WHERE earlier.player = own.player AND earlier.color = own.color AND earlier.games = own.games
+              AND own.line LIKE concat(earlier.line, ' ', earlier.san, ' %')
+              AND size(split(own.line, ' ')) = size(split(earlier.line, ' ')) + 2)""",
 
     "player_games": """
         SELECT player, color, game_id, played_at, time_class, white, black, white_elo, black_elo, result, score, opening, moves

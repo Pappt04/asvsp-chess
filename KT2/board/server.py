@@ -14,6 +14,8 @@ import chess
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
+import predict
+
 
 def query(sql, *args):
     connection = psycopg2.connect(host="postgres", dbname="serving", user="chess",
@@ -33,9 +35,9 @@ def key(fen):
     return " ".join(fen.split()[:4])
 
 
-def after(board, san):
+def after(board, move):
     """Potez, polja za strelicu, pozicija posle njega i naziv otvaranja ako ga ta pozicija ima."""
-    move = board.parse_san(san)
+    san = board.san(move)
     board.push(move)
     fen = board.fen()
     board.pop()
@@ -46,7 +48,7 @@ def play(pgn):
     """'1. e4 c5' -> potezi od početne pozicije."""
     board, moves = chess.Board(), []
     for san in (word for word in pgn.split() if not word.endswith(".")):
-        moves.append(after(board, san))
+        moves.append(after(board, board.parse_san(san)))
         board.push_san(san)
     return moves
 
@@ -91,7 +93,8 @@ def line(opening):
 
 
 def players():
-    return query("SELECT player, sum(games) AS games FROM player_summary GROUP BY player ORDER BY games DESC, player")
+    return query("""SELECT player, sum(games) AS games, round((sum(avg_elo * games) / sum(games))::numeric) AS rating
+                    FROM player_summary GROUP BY player ORDER BY games DESC, player""")
 
 
 def repertoire(player, color):
@@ -104,27 +107,27 @@ def repertoire(player, color):
 
 
 def show(what, player):
-    """Partija (oznaka) ili niz poteza ('e4 c5 Nf3') izabran na kontrolnoj tabli."""
-    found = query("SELECT white, black, result, color, moves FROM player_games WHERE game_id = %s AND player = %s", what, player)
+    """Partija (oznaka) ili niz poteza ('1. e4 c5 2. Nf3') izabran na kontrolnoj tabli."""
+    found = query("""SELECT white, black, white_elo, black_elo, result, color, moves FROM player_games
+                     WHERE game_id = %s AND player = %s""", what, player)
     if found:
         return {**found[0], "moves": play(found[0]["moves"])}
     moves = play(what)
     return {"moves": moves, "color": "white" if len(moves) % 2 == 0 else "black"}  # na potezu je igrač
 
 
-def position(fen, player="", scout="", color=""):
+def position(fen, elo, opponent_elo, scout="", color=""):
     board = chess.Board(fen)
     moves = query("""SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM next_moves
                      WHERE position_key = %s ORDER BY games DESC, san""", key(fen))
-    pieces = query("""SELECT piece, sum(moves) AS moves, 100 * sum(moves) / sum(sum(moves)) OVER () AS share_pct
-                      FROM live_pieces WHERE tournament = (SELECT tournament FROM latest_run) AND player = %s AND color = %s
-                      GROUP BY piece ORDER BY moves DESC""", player, "white" if board.turn else "black")
     if scout:  # potezi iz partija jednog igrača, uz učestalost u celoj arhivi
         everyone = {move["san"]: move["share_pct"] for move in moves}
         moves = [{**move, "everyone_pct": everyone.get(move["san"], 0) if everyone else None} for move in query(
             """SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM player_next_moves
                WHERE player = %s AND color = %s AND position_key = %s ORDER BY games DESC, san""", scout, color, key(fen))]
-    return {"moves": [{**move, **after(board, move["san"])} for move in moves], "pieces": pieces}
+    return {"moves": [{**move, **after(board, board.parse_san(move["san"]))} for move in moves],
+            "predicted": [{**after(board, move), "chance_pct": chance}
+                          for move, chance in predict.predict(board, float(elo), float(opponent_elo))]}
 
 
 ROUTES = {"/api/games": games, "/api/game": game, "/api/position": position,
@@ -160,4 +163,5 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     load_names()
+    predict.load()
     ThreadingHTTPServer(("", 8090), partial(Handler, directory="static")).serve_forever()
