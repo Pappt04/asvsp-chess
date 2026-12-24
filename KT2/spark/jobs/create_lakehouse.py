@@ -33,6 +33,10 @@ TABLES = {
     ),
 }
 
+# Partije pojedinih igrača stoje odvojeno, da ne bi iskrivile pitanja nad arhivom.
+for name in ("games", "moves"):
+    TABLES[f"transformed/player_{name}"] = (TABLES[f"transformed/{name}"][0], None)
+
 spark = SparkSession.builder.appName("create_lakehouse").getOrCreate()
 for path, (columns, partition) in TABLES.items():
     spark.sql(

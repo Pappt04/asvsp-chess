@@ -4,7 +4,7 @@ from datetime import datetime
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import dag
 
-from archive import ARCHIVE, MONTHS
+from archive import ARCHIVE, CURATED, MONTHS
 
 QUESTIONS = [
     "q01_results_by_opening",
@@ -30,7 +30,7 @@ def batch_processing():
         bash_command=[f"spark-submit /jobs/transform.py {month}" for month in MONTHS]
     )
     curated = BashOperator(task_id="curated", bash_command="spark-submit /jobs/curated.py")
-    questions = BashOperator.partial(task_id="questions", max_active_tis_per_dag=1, retries=1).expand(
+    questions = BashOperator.partial(task_id="questions", max_active_tis_per_dag=1, retries=1, outlets=[CURATED]).expand(
         bash_command=[f"spark-submit /jobs/questions.py {name}" for name in QUESTIONS]
     )
     transform >> curated >> questions

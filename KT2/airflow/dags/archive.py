@@ -1,5 +1,7 @@
 """Prenos mesečne Lichess arhive u sirovu zonu, bez međukoraka na lokalnom disku."""
 import io
+import re
+from pathlib import Path
 
 import requests
 import zstandard
@@ -8,6 +10,7 @@ from airflow.sdk import Asset
 # Po jedan mesec godišnje, zbog pitanja o promenama iz godine u godinu. Satovi postoje u arhivi od aprila 2017.
 MONTHS = [f"{year}-01" for year in range(2018, 2027)]
 ARCHIVE = Asset("lichess_archive")
+CURATED = Asset("curated")  # završena paketna obrada
 
 SOURCE = "https://database.lichess.org/standard/lichess_db_standard_rated_{month}.pgn.zst"
 WEBHDFS = "http://namenode:9870/webhdfs/v1"
@@ -62,6 +65,23 @@ def load_month(month, limit):
     renamed.raise_for_status()
     if not renamed.json()["boolean"]:
         raise RuntimeError(f"preimenovanje nije uspelo: {part}")
+
+
+def load_players(folder="/players"):
+    """Izvozi sa Lichess-a (Export games) -> sirova zona; lichess_Papp04_2026-12-24.pgn postaje Papp04.pgn."""
+    names = []
+    # iterdir, a ne glob: glob prećuti folder koji ne sme da se čita. Noviji datum je kasnije, pa zamenjuje stariji izvoz.
+    for path in sorted(p for p in Path(folder).iterdir() if p.suffix == ".pgn"):
+        name = re.sub(r"^lichess_(.+)_\d{4}-\d\d-\d\d$", r"\1", path.stem)
+        if not re.fullmatch(r"[\w-]+", name):
+            raise ValueError(f"ime fajla nije ime igrača: {path.name}")
+        upload = hdfs("PUT", f"/lake/raw/lichess_players/{name}.pgn", "CREATE", overwrite="true", noredirect="true")
+        upload.raise_for_status()
+        with path.open("rb") as file:
+            requests.put(upload.json()["Location"], data=file, timeout=600).raise_for_status()
+        if name not in names:
+            names.append(name)
+    return names
 
 
 def archive_bytes():

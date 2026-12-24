@@ -217,6 +217,7 @@ services:
     volumes:
       - ./airflow/dags:/opt/airflow/dags:ro
       - ./spark/jobs:/jobs:ro
+      - ./players:/players:ro
     depends_on:
       postgres: {condition: service_healthy}
       datanode1: {condition: service_healthy}

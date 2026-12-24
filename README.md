@@ -371,7 +371,7 @@ cd KT2
 cp .env.example .env                    # upisati dve lozinke
 docker compose up -d --build             # ceo sistem, bez učitavanja podataka
 # istorija: Airflow → DAG raw_ingestion → Trigger; obrada se zatim pokreće sama
-python3 metabase/setup.py                # nalog i dve kontrolne table, posle paketne obrade
+python3 metabase/setup.py                # nalog i tri kontrolne table, posle paketne obrade
 docker compose up -d --build stream simulator   # obrada toka i početak turnira, posle paketne obrade
 # ubrzano: SPEED=10 docker compose up -d --build stream simulator
 docker compose down                      # gašenje, podaci ostaju
@@ -387,9 +387,11 @@ docker compose down                      # gašenje, podaci ostaju
 | Metabase | <http://localhost:3000> | Kontrolne table |
 | Tabla | <http://localhost:8090> | Partije uživo i otvaranja |
 
-**Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Coach: opening history“ i „Streamer: live tournament“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
+**Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Coach: opening history“, „Coach: player analysis“ i „Streamer: live tournament“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
 
 **Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Kada je poziciju dostiglo manje od 20 partija, prikazuje se koje figure igrač najčešće pomera na ovom turniru. Kartica *Openings* deli svako otvaranje na varijante, a klik na otvaranje u tabli „Coach: opening history“ prikazuje ga na tabli, bez izlaska iz Metabase-a.
+
+**Analiza igrača:** tabla „Coach: player analysis“ prikazuje otvaranja, poteze, vreme i napredak izabranog igrača. Dostupni su igrači sa bar 100 partija u arhivi, kao i svaki igrač čije se partije preuzmu sa Lichess-a (*Export games* na profilu, sa satovima i otvaranjima) u folder `KT2/players/`. Posle dodavanja fajla ručno se pokreće DAG `player_analysis`, a zatim `metabase/setup.py`. Učinak se poredi sa očekivanim po Elo formuli, pa jači protivnici ne kvare sliku o otvaranju. Partije preuzetih igrača su u posebnim tabelama i ne ulaze u deset paketnih pitanja.
 
 **Podešavanja** se navode ispred komande:
 
@@ -405,12 +407,13 @@ docker compose down                      # gašenje, podaci ostaju
 KT2/
 ├── docker-compose.yml          svi servisi
 ├── .env.example                 lozinke koje treba zadati
-├── airflow/dags/               raw_ingestion i batch_processing
+├── airflow/dags/               raw_ingestion, batch_processing i player_analysis
 ├── spark/jobs/                 definicija tabela, paketni poslovi i obrada toka
 ├── simulator/                  simulator i kopija turnira
 ├── postgres/init.sql           tri baze, tabele i pogledi za tok
 ├── metabase/setup.py           kontrolne table
 ├── board/                      prikaz partija i otvaranja
+├── players/                    preuzete partije pojedinih igrača (nisu u repozitorijumu)
 └── predaja/                    fajlovi za Canvas: Prezentacija_KT1.pdf,
                                 Dijagram_Arhitekture.png, Sesije_Projektovanja.pdf
 ```
@@ -427,7 +430,7 @@ KT2/
 | 10 paketnih pitanja, 8 sa window funkcijama | `questions.py` |
 | 5 obrada toka, spajanja i vremenski prozori | `stream.py` |
 | Orkestracija obrade | DAG `batch_processing` |
-| Vizualizacija | Metabase, dve kontrolne table; `board`, partije uživo i otvaranja |
+| Vizualizacija | Metabase, tri kontrolne table; `board`, partije uživo i otvaranja |
 
 ---
 

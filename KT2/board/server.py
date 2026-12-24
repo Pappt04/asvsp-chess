@@ -90,17 +90,46 @@ def line(opening):
     return play(LINES[opening])
 
 
-def position(fen, player=""):
+def players():
+    return query("SELECT player, sum(games) AS games FROM player_summary GROUP BY player ORDER BY games DESC, player")
+
+
+def repertoire(player, color):
+    """Kao openings(), ali samo partije jednog igrača."""
+    rows = query("""SELECT family, opening, games, sum(games) OVER (PARTITION BY family) AS family_games, share_pct,
+                           score_pct, expected_pct
+                    FROM player_openings WHERE player = %s AND color = %s
+                    ORDER BY family_games DESC, family, games DESC""", player, color)
+    return [{**row, "known": row["opening"] in LINES} for row in rows]
+
+
+def show(what, player):
+    """Partija (oznaka) ili niz poteza ('e4 c5 Nf3') izabran na kontrolnoj tabli."""
+    found = query("SELECT white, black, result, color, moves FROM player_games WHERE game_id = %s AND player = %s", what, player)
+    if found:
+        return {**found[0], "moves": play(found[0]["moves"])}
+    moves = play(what)
+    return {"moves": moves, "color": "white" if len(moves) % 2 == 0 else "black"}  # na potezu je igrač
+
+
+def position(fen, player="", scout="", color=""):
     board = chess.Board(fen)
     moves = query("""SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM next_moves
                      WHERE position_key = %s ORDER BY games DESC, san""", key(fen))
     pieces = query("""SELECT piece, sum(moves) AS moves, 100 * sum(moves) / sum(sum(moves)) OVER () AS share_pct
                       FROM live_pieces WHERE tournament = (SELECT tournament FROM latest_run) AND player = %s AND color = %s
                       GROUP BY piece ORDER BY moves DESC""", player, "white" if board.turn else "black")
+    if scout:  # potezi iz partija jednog igrača, uz učestalost u celoj arhivi
+        everyone = {move["san"]: move["share_pct"] for move in moves}
+        moves = [{**move, "everyone_pct": everyone.get(move["san"], 0) if everyone else None} for move in query(
+            """SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM player_next_moves
+               WHERE player = %s AND color = %s AND position_key = %s ORDER BY games DESC, san""", scout, color, key(fen))]
     return {"moves": [{**move, **after(board, move["san"])} for move in moves], "pieces": pieces}
 
 
-ROUTES = {"/api/games": games, "/api/game": game, "/api/position": position, "/api/openings": openings, "/api/line": line}
+ROUTES = {"/api/games": games, "/api/game": game, "/api/position": position,
+          "/api/openings": openings, "/api/line": line,
+          "/api/players": players, "/api/repertoire": repertoire, "/api/show": show}
 
 
 class Handler(SimpleHTTPRequestHandler):

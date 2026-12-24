@@ -12,15 +12,25 @@ ENV = dict(line.split("=", 1) for line in (Path(__file__).parent.parent / ".env"
 ADMIN = {"first_name": "Admin", "last_name": "Chess", "email": "admin@chess.local",
          "password": ENV["METABASE_PASSWORD"]}
 PLAYER = "[[AND player = {{player}}]]"  # filter po igraču na tabli; bez izbora prikazuje sve
-
+PLAYERS = "SELECT player AS \"Player\", sum(games) AS \"Games\" FROM player_summary GROUP BY player ORDER BY 2 DESC, 1"
+# Vrsta partija koju igrač najviše igra: sat se ne može porediti između njih.
+FAVOURITE = "(SELECT time_class FROM player_summary WHERE player = {{player}} GROUP BY 1 ORDER BY sum(games) DESC LIMIT 1)"
 
 # Stranica sa tablom (servis board) stoji unutar kontrolnih tabli: tabla -> (adresa, red); ostalo se pomera ispod nje.
 BOARD_HOST = "localhost:8090"
 BOARD_HEIGHT = 13
 BOARDS = {
     "Coach: opening history": (f"http://{BOARD_HOST}/?opening={{{{opening}}}}", 0),
+    "Coach: player analysis": (f"http://{BOARD_HOST}/?player={{{{player}}}}&show={{{{show}}}}", 3),
     "Streamer: live tournament": (f"http://{BOARD_HOST}/", 3),
 }
+FILTERS = {
+    "Coach: opening history": {"opening": "Opening"},
+    "Coach: player analysis": {"player": "Player", "show": "Show on board"},
+    "Streamer: live tournament": {"player": "Player"},
+}
+# Klik na kolonu postavlja filter, pa tabla pokaže izabrano: kolona -> filter
+CLICKS = {"Opening": "opening", "Position": "show", "Game": "show"}
 
 
 def chart(x, *y, series=None):
@@ -30,6 +40,13 @@ def chart(x, *y, series=None):
 def stacked(x, *y):
     return {**chart(x, *y), "stackable.stack_type": "normalized"}
 
+
+OPENINGS = """
+SELECT family AS "Opening family", sum(games) AS "Games", round(sum(share_pct)::numeric, 1) AS "Share (%)",
+       round((sum(score_pct * games) / sum(games))::numeric, 1) AS "Score (%)",
+       round((sum(expected_pct * games) / sum(games))::numeric, 1) AS "Predicted (%)",
+       round((sum((score_pct - expected_pct) * games) / sum(games))::numeric, 1) AS "Difference"
+FROM player_openings WHERE player = {{{{player}}}} AND color = '{color}' GROUP BY family ORDER BY 2 DESC LIMIT 100"""
 
 # tabla -> [(naziv, prikaz, SQL, podešavanja, (kolona, red, širina, visina))]
 DASHBOARDS = {
@@ -69,6 +86,51 @@ DASHBOARDS = {
         ("7. Longest winning streaks", "table",
          "SELECT player AS \"Player\", wins AS \"Wins\", avg_elo AS \"Rating\", avg_opponent_elo AS \"Opponent rating\", "
          "first_win AS \"From\", last_win AS \"To\" FROM q07_win_streaks ORDER BY wins DESC LIMIT 50", {}, (12, 31, 12, 8)),
+    ],
+    "Coach: player analysis": [
+        ("Games analyzed", "scalar", "SELECT sum(games) FROM player_summary WHERE player = {{player}}", {}, (0, 0, 6, 3)),
+        ("Score (%)", "scalar",
+         "SELECT round((sum(score_pct * games) / sum(games))::numeric, 1) FROM player_summary WHERE player = {{player}}",
+         {}, (6, 0, 6, 3)),
+        ("Score predicted by ratings (%)", "scalar",
+         "SELECT round((sum(expected_pct * games) / sum(games))::numeric, 1) FROM player_summary WHERE player = {{player}}",
+         {}, (12, 0, 6, 3)),
+        ("Latest rating, most played time control", "scalar",
+         f"SELECT elo FROM player_progress WHERE player = {{{{player}}}} AND time_class = {FAVOURITE} ORDER BY month DESC LIMIT 1",
+         {}, (18, 0, 6, 3)),
+        ("Moves that cost the most points", "table",
+         "SELECT line AS \"Position\", color AS \"Color\", san AS \"Plays\", games AS \"Times\", score_pct AS \"Score (%)\", "
+         "expected_pct AS \"Predicted (%)\", points_lost AS \"Points lost\", "
+         "CASE WHEN better_move <> san THEN better_move END AS \"Best-scoring common move\", "
+         "CASE WHEN better_move <> san THEN better_pct END AS \"Its score, all players (%)\" "
+         "FROM player_weak_spots WHERE player = {{player}} ORDER BY points_lost DESC LIMIT 50", {}, (0, 3, 24, 8)),
+        ("Openings as White", "table", OPENINGS.format(color="white"), {}, (0, 11, 12, 8)),
+        ("Openings as Black", "table", OPENINGS.format(color="black"), {}, (12, 11, 12, 8)),
+        ("Rating by month", "line",
+         "SELECT to_date(month, 'YYYY-MM') AS \"Month\", time_class AS \"Time control\", elo AS \"Rating\" FROM player_progress "
+         "WHERE player = {{player}} ORDER BY 1", {**chart("Month", "Rating", series="Time control"), "graph.y_axis.unpin_from_zero": True}, (0, 19, 11, 8)),
+        ("Results by time control and color", "table",
+         "SELECT time_class AS \"Time control\", color AS \"Color\", games AS \"Games\", win_pct AS \"Won (%)\", "
+         "draw_pct AS \"Drawn (%)\", loss_pct AS \"Lost (%)\", score_pct AS \"Score (%)\", expected_pct AS \"Predicted (%)\" "
+         "FROM player_summary WHERE player = {{player}} ORDER BY games DESC", {}, (11, 19, 13, 8)),
+        ("Clock left by move number, most played time control (%)", "line",
+         "SELECT move_number AS \"Move\", outcome AS \"Game\", clock_pct AS \"Clock left (%)\" FROM player_clock "
+         f"WHERE player = {{{{player}}}} AND time_class = {FAVOURITE} AND move_number <= 60 ORDER BY 1",
+         chart("Move", "Clock left (%)", series="Game"), (0, 27, 12, 8)),
+        ("How games end", "bar",
+         "SELECT outcome AS \"Result\", ending AS \"Ending\", games AS \"Games\" FROM player_endings WHERE player = {{player}} "
+         "ORDER BY CASE outcome WHEN 'won' THEN 1 WHEN 'drawn' THEN 2 ELSE 3 END, ending",
+         {**chart("Result", "Games", series="Ending"), "stackable.stack_type": "stacked"}, (12, 27, 12, 8)),
+        ("Pieces moved by stage of the game (moves 1-10, 11-25, 26+)", "bar",
+         "SELECT phase AS \"Moves\", piece AS \"Piece\", share_pct AS \"Share (%)\" FROM player_pieces WHERE player = {{player}} "
+         "ORDER BY phase, piece", {**chart("Moves", "Share (%)", series="Piece"), "stackable.stack_type": "stacked"},
+         (0, 35, 10, 9)),
+        ("Games, newest first", "table",
+         "SELECT game_id AS \"Game\", played_at::date AS \"Date\", CASE color WHEN 'white' THEN black ELSE white END AS \"Opponent\", "
+         "color AS \"Color\", CASE score WHEN 1 THEN 'won' WHEN 0 THEN 'lost' ELSE 'drawn' END AS \"Result\", "
+         "opening AS \"Played opening\", time_class AS \"Time control\" FROM player_games WHERE player = {{player}} "
+         "ORDER BY played_at DESC LIMIT 1000", {}, (10, 35, 14, 9)),
+        ("Players", "table", PLAYERS, {}, (0, 44, 24, 6)),
     ],
     "Streamer: live tournament": [
         ("Games in progress", "scalar", "SELECT count(*) FROM live_board WHERE result = '*'", {}, (0, 0, 6, 3)),
@@ -138,24 +200,31 @@ def main():
                  session)["id"]
 
     api("PUT", "/setting/allowed-iframe-hosts", {"value": BOARD_HOST}, session)
-    for old in api("GET", "/dashboard", session=session):
-        if old["name"] in DASHBOARDS and not old["archived"]:
-            api("PUT", f"/dashboard/{old['id']}", {"archived": True}, session)
+    existing = {d["name"]: d["id"] for d in api("GET", "/dashboard", session=session) if not d["archived"]}
+    top = api("POST", "/dataset", {"type": "native", "database": db, "native": {"query": PLAYERS}}, session)["data"]["rows"]
+    if not top:
+        raise SystemExit("nema analize igrača, prvo pokrenuti DAG player_analysis")
+    default = top[0][0]
 
     for title, questions in DASHBOARDS.items():
-        dash = api("POST", "/dashboard", {"name": title}, session)["id"]
-        parameter = {"id": "player", "name": "Player", "slug": "player", "type": "string/=", "sectionId": "string"}
+        # Postojeća tabla zadržava adresu; stara pitanja se uklanjaju tek kada nova rade.
+        dash = existing.get(title) or api("POST", "/dashboard", {"name": title}, session)["id"]
+        old = [c["card_id"] for c in api("GET", f"/dashboard/{dash}", session=session)["dashcards"] if c["card_id"]]
+        filters = FILTERS[title]
+        parameters = {f: {"id": f, "name": label, "slug": f, "type": "string/=", "sectionId": "string"}
+                      for f, label in filters.items()}
+        analysis = title == "Coach: player analysis"  # jedina tabla koja nema smisla bez izabranog igrača
         address, board_row = BOARDS[title]
-        opening = {"id": "opening", "name": "Opening", "slug": "opening", "type": "string/=", "sectionId": "string"}
-        explorer = "opening" in address
         cards = [{"id": -100, "card_id": None, "col": 0, "row": board_row, "size_x": 24, "size_y": BOARD_HEIGHT,
-                  "parameter_mappings": [{"parameter_id": "opening", "target": ["text-tag", "opening"]}] if explorer else [],
+                  "parameter_mappings": [{"parameter_id": f, "target": ["text-tag", f]}
+                                         for f in filters if f"{{{{{f}}}}}" in address],
                   "visualization_settings": {
                       "virtual_card": {"name": None, "display": "iframe", "visualization_settings": {},
                                        "dataset_query": {}, "archived": False}, "iframe": address}}]
         for i, (name, display, sql, settings, (col, row, w, h)) in enumerate(questions):
-            filtered = PLAYER in sql
-            tags = {"player": {"id": "player", "name": "player", "display-name": "Player", "type": "text"}} if filtered else {}
+            filtered = "{{player}}" in sql
+            tags = {"player": {"id": "player", "name": "player", "display-name": "Player", "type": "text",
+                               **({"required": True, "default": default} if analysis else {})}} if filtered else {}
             card = api("POST", "/card", {
                 "name": name, "display": display, "visualization_settings": settings, "dashboard_id": dash,
                 "dataset_query": {"type": "native", "database": db, "native": {"query": sql, "template-tags": tags}},
@@ -164,22 +233,30 @@ def main():
             if result.get("status") != "completed":
                 raise SystemExit(f"{name}: {result.get('error')}")
             print(f"  {name}: {result['row_count']} redova")
-            # Klik na otvaranje postavlja filter, pa tabla pokaže njegove varijante. Kod q09 je uz naziv i boja, pa tu nema veze.
-            opens = 'family AS "Opening"' in sql
-            link = {"type": "crossfilter", "parameterMapping": {"opening": {
-                "id": "opening", "source": {"type": "column", "id": "Opening", "name": "Opening"},
-                "target": {"type": "parameter", "id": "opening"}}}}
-            click = {"column_settings": {'["name","Opening"]': {"click_behavior": link}}} if display == "table" \
-                else {"click_behavior": link}
+            click = {}
+            for column, target in CLICKS.items():
+                if target in filters and f'AS "{column}"' in sql and name[:2] != "9.":  # q09 uz naziv ima i boju
+                    link = {"type": "crossfilter", "parameterMapping": {target: {
+                        "id": target, "source": {"type": "column", "id": column, "name": column},
+                        "target": {"type": "parameter", "id": target}}}}
+                    click = {"column_settings": {f'["name","{column}"]': {"click_behavior": link}}} if display == "table" \
+                        else {"click_behavior": link}
+            if sql == PLAYERS:  # spisak za izbor igrača
+                parameters["player"] |= {
+                    "default": [default], "required": True, "values_query_type": "list", "values_source_type": "card",
+                    "values_source_config": {"card_id": card, "value_field": ["field", "Player", {"base-type": "type/Text"}]}}
             cards.append({
                 "id": -1 - i, "card_id": card, "col": col, "row": row + (BOARD_HEIGHT if row >= board_row else 0),
-                "visualization_settings": click if opens else {}, "size_x": w, "size_y": h,
+                "visualization_settings": click, "size_x": w, "size_y": h,
                 "parameter_mappings": [{"parameter_id": "player", "card_id": card,
                                         "target": ["variable", ["template-tag", "player"]]}] if filtered else [],
             })
-        parameters = [opening] if explorer else [parameter]
-        api("PUT", f"/dashboard/{dash}", {"dashcards": cards, "parameters": parameters, "width": "full"}, session)
-        print(f"{title}: http://localhost:3000/dashboard/{dash}" + ("" if explorer else "#refresh=10"))
+        api("PUT", f"/dashboard/{dash}",
+            {"dashcards": cards, "parameters": list(parameters.values()), "width": "full"}, session)
+        for card in old:
+            api("PUT", f"/card/{card}", {"archived": True}, session)
+        live = title.startswith("Streamer")
+        print(f"{title}: http://localhost:3000/dashboard/{dash}" + ("#refresh=10" if live else ""))
     print(f"Prijava: {ADMIN['email']}, lozinka je METABASE_PASSWORD iz fajla .env")
 
 

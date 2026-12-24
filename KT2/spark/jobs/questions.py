@@ -166,15 +166,11 @@ QUESTIONS = {
 }
 
 
-def main(name):
-    from pyspark.sql import SparkSession
-
-    spark = SparkSession.builder.appName(name).getOrCreate()
-    for table in ("games", "moves"):
-        spark.read.format("delta").load(f"/lake/transformed/{table}").createOrReplaceTempView(table)
+def save(spark, name, sql):
+    """Rezultat upita u curated zonu i u PostgreSQL."""
     path = f"/lake/curated/{name}"
     (
-        spark.sql(QUESTIONS[name]).coalesce(1).write.format("delta")
+        spark.sql(sql).coalesce(1).write.format("delta")
         .mode("overwrite").option("overwriteSchema", "true").save(path)
     )
     result = spark.read.format("delta").load(path)
@@ -190,6 +186,15 @@ def main(name):
         .mode("overwrite").save()
     )
     print(f"{name}: {rows} redova")
+
+
+def main(name):
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.builder.appName(name).getOrCreate()
+    for table in ("games", "moves"):
+        spark.read.format("delta").load(f"/lake/transformed/{table}").createOrReplaceTempView(table)
+    save(spark, name, QUESTIONS[name])
 
 
 if __name__ == "__main__":
