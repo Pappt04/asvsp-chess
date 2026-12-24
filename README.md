@@ -389,9 +389,9 @@ docker compose down                      # gašenje, podaci ostaju
 
 **Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Coach: opening history“, „Coach: player analysis“ i „Streamer: live tournament“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
 
-**Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Kada je poziciju dostiglo manje od 20 partija, prikazuje se koje figure igrač najčešće pomera na ovom turniru. Kartica *Openings* deli svako otvaranje na varijante, a klik na otvaranje u tabli „Coach: opening history“ prikazuje ga na tabli, bez izlaska iz Metabase-a.
+**Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Pored istorije stoji i predviđanje: koji potez bi čovek tog rejtinga najverovatnije odigrao, i koliko je odigrani potez bio očekivan. Računa ga najmanja verzija modela [Maia-3](https://github.com/CSSLab/maia3) (46 MB, bez grafičke karte, oko 35 ms po poziciji), koja se preuzima pri pravljenju slike. Na 50 partija igrača Papp04 (1.593 poteza) prvi predlog je tačan u 55% slučajeva, a odigrani potez je među prva tri u 82%. Istorija poznaje samo 15% tih pozicija, a na njima je jednako dobra kao model (54% i 55%). Merenje se ponavlja sa `docker compose run --rm -T board python accuracy.py Papp04`. Nije provereno da li su neke od tih partija bile među onima na kojima je model obučen. Kartica *Openings* deli svako otvaranje na varijante, a klik na otvaranje u tabli „Coach: opening history“ prikazuje ga na tabli, bez izlaska iz Metabase-a.
 
-**Analiza igrača:** tabla „Coach: player analysis“ prikazuje otvaranja, poteze, vreme i napredak izabranog igrača. Dostupni su igrači sa bar 100 partija u arhivi, kao i svaki igrač čije se partije preuzmu sa Lichess-a (*Export games* na profilu, sa satovima i otvaranjima) u folder `KT2/players/`. Posle dodavanja fajla ručno se pokreće DAG `player_analysis`, a zatim `metabase/setup.py`. Učinak se poredi sa očekivanim po Elo formuli, pa jači protivnici ne kvare sliku o otvaranju. Partije preuzetih igrača su u posebnim tabelama i ne ulaze u deset paketnih pitanja.
+**Analiza igrača:** tabla „Coach: player analysis“ prikazuje otvaranja, poteze, vreme i napredak izabranog igrača. Dostupni su igrači sa bar 100 partija u arhivi, kao i svaki igrač čije se partije preuzmu sa Lichess-a (*Export games* na profilu, sa satovima i otvaranjima) u folder `KT2/players/`. Posle dodavanja fajla ručno se pokreće DAG `player_analysis`, a zatim `metabase/setup.py`. Učinak (*score*) je broj osvojenih poena po partiji u procentima, gde pobeda nosi 1, a remi pola poena. Poredi se sa očekivanim (*expected*), koji po Elo formuli sledi iz rejtinga oba igrača, pa jači protivnici ne kvare sliku o otvaranju. Prikazano je i prosečno vreme po potezu za svaku vrstu partija, uz vreme protivnika. Partije preuzetih igrača su u posebnim tabelama i ne ulaze u deset paketnih pitanja.
 
 **Podešavanja** se navode ispred komande:
 
@@ -411,7 +411,7 @@ KT2/
 ├── spark/jobs/                 definicija tabela, paketni poslovi i obrada toka
 ├── simulator/                  simulator i kopija turnira
 ├── postgres/init.sql           tri baze, tabele i pogledi za tok
-├── metabase/setup.py           kontrolne table
+├── metabase/                   setup.py, a table su u coach.py i streamer.py
 ├── board/                      prikaz partija i otvaranja
 ├── players/                    preuzete partije pojedinih igrača (nisu u repozitorijumu)
 └── predaja/                    fajlovi za Canvas: Prezentacija_KT1.pdf,
@@ -434,4 +434,4 @@ KT2/
 
 ---
 
-<sub>Izvori: predavanja i vežbe iz predmeta ASVSP · J. Serra, <i>Deciphering Data Architectures</i>, O'Reilly, 2024, pogl. 3 · <a href="https://database.lichess.org/">Lichess otvorena baza</a> (CC0) · <a href="https://github.com/lichess-org/chess-openings">nazivi otvaranja</a> (CC0) · <a href="https://github.com/shaack/cm-chessboard">cm-chessboard</a> (MIT)</sub>
+<sub>Izvori: predavanja i vežbe iz predmeta ASVSP · J. Serra, <i>Deciphering Data Architectures</i>, O'Reilly, 2024, pogl. 3 · <a href="https://database.lichess.org/">Lichess otvorena baza</a> (CC0) · <a href="https://github.com/lichess-org/chess-openings">nazivi otvaranja</a> (CC0) · <a href="https://github.com/shaack/cm-chessboard">cm-chessboard</a> (MIT) · <a href="https://github.com/CSSLab/maia-platform-frontend">Maia-3</a> (GPL-3.0, nije deo repozitorijuma)</sub>
