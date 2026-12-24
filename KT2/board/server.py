@@ -1,0 +1,134 @@
+"""Prikaz partija sa turnira i otvaranja: tabla i verovatnoća sledećeg poteza iz istorije. Samo čita uslužnu bazu.
+
+openings/ su nazivi otvaranja koje objavljuje Lichess (github.com/lichess-org/chess-openings, CC0).
+"""
+import csv
+import json
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+import chess
+import psycopg2
+from psycopg2.extras import RealDictCursor
+
+
+def query(sql, *args):
+    connection = psycopg2.connect(host="postgres", dbname="serving", user="chess",
+                                  password=os.environ["POSTGRES_PASSWORD"], cursor_factory=RealDictCursor)
+    try:
+        with connection, connection.cursor() as cursor:
+            cursor.execute(sql, args)
+            return cursor.fetchall()
+    except psycopg2.errors.UndefinedTable:  # next_moves nastaje tek u paketnoj obradi
+        return []
+    finally:
+        connection.close()
+
+
+def key(fen):
+    """Isto kao position_key u jezeru: prva četiri polja FEN zapisa."""
+    return " ".join(fen.split()[:4])
+
+
+def after(board, san):
+    """Potez, polja za strelicu, pozicija posle njega i naziv otvaranja ako ga ta pozicija ima."""
+    move = board.parse_san(san)
+    board.push(move)
+    fen = board.fen()
+    board.pop()
+    return {"san": san, "uci": move.uci(), "fen": fen, "opening": NAMES.get(key(fen))}
+
+
+def play(pgn):
+    """'1. e4 c5' -> potezi od početne pozicije."""
+    board, moves = chess.Board(), []
+    for san in (word for word in pgn.split() if not word.endswith(".")):
+        moves.append(after(board, san))
+        board.push_san(san)
+    return moves
+
+
+NAMES, LINES = {}, {}  # pozicija -> naziv, naziv -> najkraći redosled poteza
+
+
+def load_names():
+    for path in sorted((Path(__file__).parent / "openings").glob("*.tsv")):
+        with path.open(encoding="utf-8") as file:
+            for row in csv.DictReader(file, delimiter="\t"):
+                NAMES[key(play(row["pgn"])[-1]["fen"])] = row["name"]
+                if len(row["pgn"]) < len(LINES.get(row["name"], row["pgn"] + " ")):
+                    LINES[row["name"]] = row["pgn"]
+
+
+def games():
+    return query("""SELECT game_id, white, black, white_elo, black_elo, ply, result FROM live_board
+                    ORDER BY result <> '*', white_elo + black_elo DESC NULLS LAST, game_id""")
+
+
+def game(id):
+    moves = query("""SELECT ply, san, uci, fen, white_clock, black_clock FROM live_events WHERE event = 'move'
+                          AND tournament = (SELECT tournament FROM latest_run) AND game_id = %s ORDER BY ply""", id)
+    return {
+        "moves": [{**move, "opening": NAMES.get(key(move["fen"]))} for move in moves],
+        "chances": query("""SELECT color, ply, material_diff, history_games, win_pct, draw_pct, loss_pct FROM live_chances
+                            WHERE tournament = (SELECT tournament FROM latest_run) AND game_id = %s""", id),
+    }
+
+
+def openings():
+    rows = query("""SELECT family, opening, games, family_games, share_pct, white_wins, draws, black_wins
+                    FROM opening_variations ORDER BY family_games DESC, family, games DESC""")
+    return [{**row, "known": row["opening"] in LINES} for row in rows]
+
+
+def line(opening):
+    if opening not in LINES:
+        raise ValueError(f"unknown opening {opening}")
+    return play(LINES[opening])
+
+
+def position(fen, player=""):
+    board = chess.Board(fen)
+    moves = query("""SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM next_moves
+                     WHERE position_key = %s ORDER BY games DESC, san""", key(fen))
+    pieces = query("""SELECT piece, sum(moves) AS moves, 100 * sum(moves) / sum(sum(moves)) OVER () AS share_pct
+                      FROM live_pieces WHERE tournament = (SELECT tournament FROM latest_run) AND player = %s AND color = %s
+                      GROUP BY piece ORDER BY moves DESC""", player, "white" if board.turn else "black")
+    return {"moves": [{**move, **after(board, move["san"])} for move in moves], "pieces": pieces}
+
+
+ROUTES = {"/api/games": games, "/api/game": game, "/api/position": position, "/api/openings": openings, "/api/line": line}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path not in ROUTES:
+            return super().do_GET()
+        try:
+            status, body = 200, ROUTES[url.path](**dict(parse_qsl(url.query)))
+        except (TypeError, ValueError) as error:  # pogrešni parametri ili neispravan FEN
+            status, body = 400, {"error": str(error)}
+        except psycopg2.OperationalError:
+            status, body = 503, {"error": "database is not available"}
+        data = json.dumps(body, default=float).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+if __name__ == "__main__":
+    load_names()
+    ThreadingHTTPServer(("", 8090), partial(Handler, directory="static")).serve_forever()

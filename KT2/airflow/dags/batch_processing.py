@@ -17,6 +17,8 @@ QUESTIONS = [
     "q08_theory_exit",
     "q09_upsets",
     "q10_clock_and_material",
+    "opening_variations",  # ova i sledeća tabela su za prikaz partija i otvaranja
+    "next_moves",
 ]
 
 

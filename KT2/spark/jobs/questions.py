@@ -6,6 +6,7 @@ import os
 import sys
 
 from common import BOOK_PLIES, MATERIAL_DIFF, TIME_CLASS
+from curated import MIN_GAMES
 
 THEORY_GAMES = 50  # pozicija je teorija dok je dostigne bar ovoliko partija
 
@@ -140,6 +141,28 @@ QUESTIONS = {
                round(100 * avg(int(score = 1)), 1) AS win_pct, round(100 * avg(int(score = 0.5)), 1) AS draw_pct,
                round(100 * avg(int(score = 0)), 1) AS loss_pct
         FROM tiles GROUP BY 1, 2, 3""",
+    # Sledeća dva nisu među deset pitanja, već služe za prikaz partija i otvaranja (board/).
+    # Varijante unutar otvaranja, npr. sve sicilijanske odbrane, sa udelom i ishodom.
+    "opening_variations": f"""
+        WITH counted AS (
+            SELECT family, opening, count(*) AS games, count_if(result = '1-0') AS white_wins,
+                   count_if(result = '1/2-1/2') AS draws, count_if(result = '0-1') AS black_wins
+            FROM games WHERE family <> '' GROUP BY 1, 2),
+        shares AS (SELECT *, SUM(games) OVER (PARTITION BY family) AS family_games FROM counted)
+        SELECT *, round(100 * games / family_games, 1) AS share_pct FROM shares WHERE games >= {MIN_GAMES}""",
+    # Šta se u poziciji iz knjige do sada igralo i sa kojim ishodom.
+    "next_moves": f"""
+        WITH steps AS (
+            SELECT game_id, ply, san, coalesce(
+                       LAG(position_key) OVER (PARTITION BY game_id ORDER BY ply),
+                       'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -') AS position_key
+            FROM moves WHERE ply <= {BOOK_PLIES}),
+        counted AS (
+            SELECT position_key, san, count(*) AS games, count_if(result = '1-0') AS white_wins,
+                   count_if(result = '1/2-1/2') AS draws, count_if(result = '0-1') AS black_wins
+            FROM steps JOIN games USING (game_id) GROUP BY 1, 2),
+        shares AS (SELECT *, SUM(games) OVER (PARTITION BY position_key) AS position_games FROM counted)
+        SELECT *, round(100 * games / position_games, 1) AS share_pct FROM shares WHERE position_games >= {MIN_GAMES}""",
 }
 
 

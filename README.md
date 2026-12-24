@@ -184,6 +184,7 @@ Verzije su iste kao na vežbama.
 | **Airflow** | `apache/airflow:3.3.2-python3.10` | Pokreće učitavanje i paketne poslove | Redosled, ponovni pokušaji i pregled izvršavanja |
 | **PostgreSQL** | `postgres:17.7` | Uslužna baza `serving`; na istom serveru su i baze sa metapodacima Airflow-a i Metabase-a | Rezultati su mali i agregirani, a Metabase ga direktno podržava |
 | **Metabase** | `metabase/metabase:v0.65.2.2` | Kontrolne table za obe persone | Ne traži znanje SQL-a |
+| **Tabla** (`board`) | `chess-board` | Prikaz partija uživo i istraživanje otvaranja, ugrađen u obe kontrolne table | Metabase nema prikaz šahovske table; servis samo čita bazu `serving` |
 
 <details>
 <summary><b>Šta je sa vežbi izostavljeno ili pojednostavljeno</b></summary>
@@ -260,6 +261,7 @@ Kada se arhiva učita, Airflow sam pokreće drugi DAG, `batch_processing`:
 | `transform` (9 puta) | `transform.py` | PGN jednog meseca postaje redovi u tabelama `games` i `moves`. Svaka partija se odigrava pomoću biblioteke `chess`, a posao proverava da se broj poteza u obe tabele slaže |
 | `curated` | `curated.py` | `opening_book` i `win_odds`, dve tabele sa kojima se spaja tok |
 | `questions` (10 puta) | `questions.py` | Po jedna tabela za svako pitanje, u curated zoni i u PostgreSQL-u |
+| `questions` (još 2 puta) | `questions.py` | `opening_variations` (varijante unutar otvaranja) i `next_moves` (šta se u poziciji igralo i sa kojim ishodom), za prikaz table |
 
 > ⚠️ **Ograničenje:** prvih 100.000 partija u mesecu nije slučajan uzorak, već početak prvog dana u mesecu. Uzorak se povećava promenljivom `GAMES_PER_MONTH`.
 
@@ -383,8 +385,11 @@ docker compose down                      # gašenje, podaci ostaju
 | Spark Streaming | <http://localhost:4040> | Obrada toka |
 | Kafka UI | <http://localhost:8092> | Potezi dok stižu |
 | Metabase | <http://localhost:3000> | Kontrolne table |
+| Tabla | <http://localhost:8090> | Partije uživo i otvaranja |
 
 **Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Coach: opening history“ i „Streamer: live tournament“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
+
+**Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Kada je poziciju dostiglo manje od 20 partija, prikazuje se koje figure igrač najčešće pomera na ovom turniru. Kartica *Openings* deli svako otvaranje na varijante, a do nje vodi i klik na otvaranje u tabli „Coach: opening history“.
 
 **Podešavanja** se navode ispred komande:
 
@@ -405,6 +410,7 @@ KT2/
 ├── simulator/                  simulator i kopija turnira
 ├── postgres/init.sql           tri baze, tabele i pogledi za tok
 ├── metabase/setup.py           kontrolne table
+├── board/                      prikaz partija i otvaranja
 └── predaja/                    fajlovi za Canvas: Prezentacija_KT1.pdf,
                                 Dijagram_Arhitekture.png, Sesije_Projektovanja.pdf
 ```
@@ -421,8 +427,8 @@ KT2/
 | 10 paketnih pitanja, 8 sa window funkcijama | `questions.py` |
 | 5 obrada toka, spajanja i vremenski prozori | `stream.py` |
 | Orkestracija obrade | DAG `batch_processing` |
-| Vizualizacija | Metabase, dve kontrolne table |
+| Vizualizacija | Metabase, dve kontrolne table; `board`, partije uživo i otvaranja |
 
 ---
 
-<sub>Izvori: predavanja i vežbe iz predmeta ASVSP · J. Serra, <i>Deciphering Data Architectures</i>, O'Reilly, 2024, pogl. 3 · <a href="https://database.lichess.org/">Lichess otvorena baza</a> (CC0)</sub>
+<sub>Izvori: predavanja i vežbe iz predmeta ASVSP · J. Serra, <i>Deciphering Data Architectures</i>, O'Reilly, 2024, pogl. 3 · <a href="https://database.lichess.org/">Lichess otvorena baza</a> (CC0) · <a href="https://github.com/lichess-org/chess-openings">nazivi otvaranja</a> (CC0) · <a href="https://github.com/shaack/cm-chessboard">cm-chessboard</a> (MIT)</sub>

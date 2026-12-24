@@ -14,6 +14,15 @@ ADMIN = {"first_name": "Admin", "last_name": "Chess", "email": "admin@chess.loca
 PLAYER = "[[AND player = {{player}}]]"  # filter po igraču na tabli; bez izbora prikazuje sve
 
 
+# Stranica sa tablom (servis board) stoji unutar kontrolnih tabli: tabla -> (adresa, red); ostalo se pomera ispod nje.
+BOARD_HOST = "localhost:8090"
+BOARD_HEIGHT = 13
+BOARDS = {
+    "Coach: opening history": (f"http://{BOARD_HOST}/?view=openings", 0),
+    "Streamer: live tournament": (f"http://{BOARD_HOST}/", 3),
+}
+
+
 def chart(x, *y, series=None):
     return {"graph.dimensions": [x] + ([series] if series else []), "graph.metrics": list(y)}
 
@@ -128,6 +137,7 @@ def main():
             "host": "postgres", "port": 5432, "dbname": "serving", "user": "chess", "password": ENV["POSTGRES_PASSWORD"]}},
                  session)["id"]
 
+    api("PUT", "/setting/allowed-iframe-hosts", {"value": BOARD_HOST}, session)
     for old in api("GET", "/dashboard", session=session):
         if old["name"] in DASHBOARDS and not old["archived"]:
             api("PUT", f"/dashboard/{old['id']}", {"archived": True}, session)
@@ -135,7 +145,11 @@ def main():
     for title, questions in DASHBOARDS.items():
         dash = api("POST", "/dashboard", {"name": title}, session)["id"]
         parameter = {"id": "player", "name": "Player", "slug": "player", "type": "string/=", "sectionId": "string"}
-        cards = []
+        address, board_row = BOARDS[title]
+        cards = [{"id": -100, "card_id": None, "col": 0, "row": board_row, "size_x": 24, "size_y": BOARD_HEIGHT,
+                  "parameter_mappings": [], "visualization_settings": {
+                      "virtual_card": {"name": None, "display": "iframe", "visualization_settings": {},
+                                       "dataset_query": {}, "archived": False}, "iframe": address}}]
         for i, (name, display, sql, settings, (col, row, w, h)) in enumerate(questions):
             filtered = PLAYER in sql
             tags = {"player": {"id": "player", "name": "player", "display-name": "Player", "type": "text"}} if filtered else {}
@@ -147,13 +161,19 @@ def main():
             if result.get("status") != "completed":
                 raise SystemExit(f"{name}: {result.get('error')}")
             print(f"  {name}: {result['row_count']} redova")
+            # Klik na otvaranje vodi na njegove varijante. Kod q09 je uz naziv i boja, pa tu nema veze.
+            opens = 'family AS "Opening"' in sql
+            link = {"type": "link", "linkType": "url", "linkTemplate": f"http://{BOARD_HOST}/?opening={{{{Opening}}}}"}
+            click = {"column_settings": {'["name","Opening"]': {"click_behavior": link}}} if display == "table" \
+                else {"click_behavior": link}
             cards.append({
-                "id": -1 - i, "card_id": card, "col": col, "row": row, "size_x": w, "size_y": h,
+                "id": -1 - i, "card_id": card, "col": col, "row": row + (BOARD_HEIGHT if row >= board_row else 0),
+                "visualization_settings": click if opens else {}, "size_x": w, "size_y": h,
                 "parameter_mappings": [{"parameter_id": "player", "card_id": card,
                                         "target": ["variable", ["template-tag", "player"]]}] if filtered else [],
             })
         parameters = [parameter] if any(c["parameter_mappings"] for c in cards) else []
-        api("PUT", f"/dashboard/{dash}", {"dashcards": cards, "parameters": parameters}, session)
+        api("PUT", f"/dashboard/{dash}", {"dashcards": cards, "parameters": parameters, "width": "full"}, session)
         print(f"{title}: http://localhost:3000/dashboard/{dash}" + ("#refresh=10" if parameters else ""))
     print(f"Prijava: {ADMIN['email']}, lozinka je METABASE_PASSWORD iz fajla .env")
 

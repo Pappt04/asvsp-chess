@@ -188,6 +188,16 @@ services:
       timeout: 5s
       retries: 20
 
+  # Prikaz partije uzivo, ugradjen i u Metabase tablu.
+  board:
+    build: ./board
+    image: chess-board
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
+    ports: ["127.0.0.1:8090:8090"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
   # --- Orkestracija ---
   airflow:
     image: chess-airflow:3.3.2

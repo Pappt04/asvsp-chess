@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess board: live games and openings</title>
+<link rel="stylesheet" href="cm-chessboard/assets/chessboard.css">
+<link rel="stylesheet" href="cm-chessboard/assets/extensions/markers/markers.css">
+<link rel="stylesheet" href="cm-chessboard/assets/extensions/arrows/arrows.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; font: 14px/1.4 system-ui, sans-serif; color: #2b2b2b; background: #fff;
+         display: grid; grid-template-columns: 230px auto minmax(300px, 1fr); }
+  h2 { font-size: 13px; margin: 0 0 6px; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #2f6f4f; outline-offset: -2px; }
+  .muted { color: #666; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  #list { border-right: 1px solid #ddd; display: flex; flex-direction: column; min-height: 0; }
+  #list input { margin: 8px; padding: 5px 7px; font: inherit; border: 1px solid #bbb; border-radius: 3px; }
+  #follow { margin: 0 8px 8px; padding: 0; text-decoration: underline; }
+  #games { overflow-y: auto; }
+  #tabs { display: flex; } #tabs button { flex: 1; padding: 8px 4px; text-align: center; border-bottom: 2px solid #ddd; }
+  #tabs button[aria-pressed=true] { border-color: #2f6f4f; font-weight: 700; }
+  #games button.variation { padding-left: 20px; } #games button:disabled { cursor: default; }
+  #next button { padding: 0; text-decoration: underline; }
+  #games button { display: block; width: 100%; padding: 6px 10px; border-top: 1px solid #eee; }
+  #games button[aria-current=true] { background: #e6eee9; }
+  #games span { display: flex; justify-content: space-between; gap: 6px; }
+  #middle { padding: 8px 16px; width: calc(100vh - 82px); min-width: 300px; max-width: 52vw; }
+  .side { display: flex; gap: 8px; align-items: baseline; height: 32px; }
+  .side b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clock { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .turn .clock { font-weight: 700; }
+  .cm-chessboard .arrow-line { opacity: 1 !important; }
+  .cm-chessboard .arrow.a0 { opacity: .8; } .cm-chessboard .arrow.a1 { opacity: .5; } .cm-chessboard .arrow.a2 { opacity: .28; }
+  .cm-chessboard .arrow-line { stroke: #2f6f4f; } .cm-chessboard .arrow-head { fill: #2f6f4f; }
+  #right { min-width: 0; padding: 8px 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+  #moves { display: grid; grid-template-columns: 34px 1fr 1fr; align-content: start; flex: 1 1 90px; min-height: 90px;
+           overflow-y: auto; border: 1px solid #ddd; }
+  #moves > * { padding: 2px 8px; } #moves button[aria-current=true] { background: #2f6f4f; color: #fff; }
+  #steps button { border: 1px solid #bbb; border-radius: 3px; padding: 2px 10px; margin-right: 4px; }
+  table { width: 100%; border-collapse: collapse; } th { font-weight: 400; color: #666; text-align: left; }
+  td, th { padding: 2px 8px 2px 0; } tr.name td { padding: 0 0 5px; font-size: 13px; } th.num { text-align: right; } tr.played td:first-child { font-weight: 700; }
+  .bar { height: 10px; background: #2f6f4f; } .wide { width: 38%; }
+  .wdl { display: flex; height: 14px; border: 1px solid #555; }
+  .wdl i:nth-child(1) { background: #fff; } .wdl i:nth-child(2) { background: #a5a5a5; } .wdl i:nth-child(3) { background: #333; }
+  .result { display: grid; grid-template-columns: 1fr; gap: 2px; margin-bottom: 8px; }
+  @media (max-width: 860px) { body { height: auto; grid-template-columns: 1fr; } #games { max-height: 180px; }
+    #middle { width: 100%; max-width: none; } #list { border-right: 0; } }
+</style>
+<section id="list">
+  <div id="tabs"><button>Live games</button><button>Openings</button></div>
+  <input id="search" type="search">
+  <button id="follow" hidden>Follow the top-rated game</button>
+  <div id="games"></div>
+</section>
+<main id="middle">
+  <div class="side" id="black"><b></b><span class="muted"></span><span class="clock"></span></div>
+  <div id="board"></div>
+  <div class="side" id="white"><b></b><span class="muted"></span><span class="clock"></span></div>
+</main>
+<section id="right">
+  <div id="status" class="muted" role="status">Loading games…</div>
+  <div id="moves"></div>
+  <div id="steps"><button aria-label="First position">«</button><button aria-label="Previous move">‹</button><button
+    aria-label="Next move">›</button><button aria-label="Latest move">»</button></div>
+  <div id="next"></div>
+  <div id="chances"></div>
+</section>
+<script type="module">
+import {Chessboard, FEN} from "./cm-chessboard/src/Chessboard.js"
+import {Arrows} from "./cm-chessboard/src/extensions/arrows/Arrows.js"
+import {Markers, MARKER_TYPE} from "./cm-chessboard/src/extensions/markers/Markers.js"
+
+const $ = id => document.getElementById(id)
+const el = (tag, text = "", cls = "") => Object.assign(document.createElement(tag), {textContent: text, className: cls})
+const START = FEN.start.split(" ").length > 1 ? FEN.start : FEN.start + " w KQkq - 0 1"
+const PIECES = {P: "Pawn", N: "Knight", B: "Bishop", R: "Rook", Q: "Queen", K: "King"}
+const ARROWS = [0, 1, 2].map(i => ({class: "a" + i}))
+const board = new Chessboard($("board"), {
+  position: START, assetsUrl: "./cm-chessboard/assets/",
+  extensions: [{class: Arrows}, {class: Markers, props: {autoMarkers: null}}],
+})
+
+let exploring = false  // false = partija uživo, true = istraživanje otvaranja; tada je data.moves izabrani niz poteza
+let openings = [], family = null, chosen = null
+let games = [], current = null, data = {moves: [], chances: []}
+let follow = true      // dok korisnik ne izabere partiju, prikazuje se ona sa najvišim rejtingom
+let ply = null         // null = poslednji potez
+let drawn = ""         // šta je već nacrtano, da osvežavanje ne treperi
+
+const api = async (path, params = {}) => {
+  const response = await fetch(`/api/${path}?${new URLSearchParams(params)}`)
+  if (!response.ok) throw new Error((await response.json()).error)
+  return response.json()
+}
+const clock = s => s == null ? "" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
+const pct = x => `${Math.round(x)}%`
+
+function wdl(white, draw, black) {
+  const all = white + draw + black, box = el("div", "", "result"), bar = el("div", "", "wdl")
+  for (const part of [white, draw, black]) { const i = el("i"); i.style.width = 100 * part / all + "%"; bar.append(i) }
+  box.append(bar, el("div", `White ${pct(100 * white / all)} · Draw ${pct(100 * draw / all)} · Black ${pct(100 * black / all)}`))
+  return box
+}
+
+function table(head, rows) {
+  const t = el("table"), tr = el("tr")
+  head.forEach(([text, cls]) => tr.append(el("th", text, cls)))
+  t.append(tr, ...rows); return t
+}
+
+function shareRow(name, share, extra, played, onclick) {
+  const first = el("td", onclick ? "" : name)
+  if (onclick) { const b = el("button", name); b.onclick = onclick; first.append(b) }
+  if (played) first.append(" (played)")
+  const tr = el("tr", "", played ? "played" : ""), cell = el("td", "", "wide"), bar = el("div", "", "bar")
+  bar.style.width = share + "%"; cell.append(bar)
+  tr.append(first, cell, el("td", share < 1 ? "<1%" : pct(share), "num"),
+            ...extra.map(x => el("td", x, "num")))
+  return tr
+}
+
+function drawList() {
+  [...$("tabs").children].forEach((b, i) => b.setAttribute("aria-pressed", exploring === (i === 1)))
+  $("search").placeholder = exploring ? "Find an opening" : "Find a player"
+  $("search").setAttribute("aria-label", $("search").placeholder)
+  $("follow").hidden = exploring || follow
+  exploring ? drawOpenings() : drawGames()
+}
+
+function drawOpenings() {
+  const text = $("search").value.toLowerCase(), all = openings.reduce((a, o) => a + o.games, 0), rows = [], seen = new Set()
+  const add = (cls, name, right, below, active, onclick) => {
+    const b = el("button", "", cls), top = el("span", name), side = el("span", right, "num")
+    top.append(side); b.append(top, el("span", below, "muted")); b.setAttribute("aria-current", active)
+    b.onclick = onclick; b.disabled = !onclick; rows.push(b)
+  }
+  const result = o => `W ${pct(100 * o.white_wins / o.games)} · D ${pct(100 * o.draws / o.games)} · B ${pct(100 * o.black_wins / o.games)}`
+  for (const o of openings) {
+    const hit = text && o.opening.toLowerCase().includes(text)
+    if (text && !hit && !o.family.toLowerCase().includes(text)) continue
+    if (!seen.has(o.family)) {
+      seen.add(o.family)
+      add("", o.family, pct(100 * o.family_games / all), `${o.family_games.toLocaleString("en")} games`, chosen === o.family,
+          () => { family = family === o.family ? null : o.family; openLine(o.family) })
+    }
+    if (o.family !== family && !(hit && text.length > 2)) continue
+    const short = o.opening === o.family ? "No named variation" : o.opening.slice(o.family.length).replace(/^[:,\s]+/, "")
+    add("variation", short, `${o.share_pct < 1 ? "<1" : Math.round(o.share_pct)}%`,
+        `${o.games.toLocaleString("en")} games · ${result(o)}`, chosen === o.opening && o.opening !== o.family,
+        o.known ? () => openLine(o.opening) : null)
+  }
+  $("games").replaceChildren(...rows)
+  if (!rows.length) $("games").append(el("p", openings.length ? "No openings found." : "Opening statistics appear after batch processing.", "muted"))
+}
+
+async function openLine(opening) {
+  chosen = opening
+  try { explore(await api("line", {opening})) }
+  catch (error) { drawList(); $("status").textContent = `No move order is known for ${opening}.` }
+}
+
+function explore(moves) {
+  exploring = true; ply = null; data = {moves, chances: []}
+  drawList(); draw().catch(fail)
+}
+
+async function showOpenings() {
+  exploring = true
+  $("search").value = ""
+  if (!openings.length) openings = await api("openings")
+  explore([])
+}
+
+function showLive() {
+  exploring = false; follow = true; current = null; $("search").value = ""; drawList(); refresh()
+}
+
+function drawGames() {
+  const text = $("search").value.toLowerCase()
+  const shown = games.filter(g => `${g.white} ${g.black}`.toLowerCase().includes(text))
+  $("games").replaceChildren(...shown.slice(0, 200).map(g => {
+    const b = el("button"); b.setAttribute("aria-current", g.game_id === current)
+    for (const [name, elo] of [[g.white, g.white_elo], [g.black, g.black_elo]]) {
+      const row = el("span", name); row.append(el("span", elo ?? "", "muted")); b.append(row)
+    }
+    b.append(el("span", g.result === "*" ? `move ${Math.ceil(g.ply / 2)}` : g.result, "muted"))
+    b.onclick = () => { follow = false; select(g.game_id) }
+    return b
+  }))
+  if (!shown.length) $("games").append(el("p", "No games found.", "muted"))
+}
+
+function select(id) { current = id; ply = null; drawList(); return loadGame() }
+
+async function loadGames() {
+  const loaded = await api("games")
+  if (exploring) return
+  games = loaded
+  if (!games.length) { $("status").textContent = "The tournament has not started yet."; drawList(); return }
+  if (follow || !games.some(g => g.game_id === current)) {
+    const now = games.find(g => g.game_id === current)
+    if (!now || now.result !== "*") { current = games[0].game_id; ply = null }
+  }
+  drawList()
+}
+
+async function loadGame() {
+  const id = current
+  if (!id || exploring) return
+  const loaded = await api("game", {id})
+  if (id !== current || exploring) return
+  data = loaded
+  await draw()
+}
+
+async function draw() {
+  const game = exploring ? {white: "White", black: "Black", result: "*"} : games.find(g => g.game_id === current)
+  const last = data.moves.length, at = ply ?? last
+  const key = [exploring ? data.moves.map(m => m.uci).join("") : current, at, last, game.result, data.chances.map(c => c.ply)].join()
+  if (key === drawn) return
+  drawn = key
+  const move = data.moves[at - 1], fen = move?.fen ?? START, turn = fen.split(" ")[1]
+  for (const color of ["white", "black"]) {
+    const [name, elo, time] = $(color).children
+    name.textContent = game[color]; elo.textContent = game[color + "_elo"] ?? ""
+    time.textContent = clock(move?.[color + "_clock"])
+    $(color).classList.toggle("turn", turn === color[0])
+  }
+  // naziv je poslednji koji je partija do ove pozicije dobila
+  const opening = data.moves.slice(0, at).findLast(m => m.opening)?.opening
+  $("status").textContent = [!exploring && (game.result === "*" ? "In progress" : `Finished ${game.result}`),
+    opening ?? (exploring && "Pick an opening, or click a move below")].filter(Boolean).join(" · ")
+
+  board.setPosition(fen, true)
+  board.removeArrows(); board.removeMarkers()
+  if (move) for (const square of [move.uci.slice(0, 2), move.uci.slice(2, 4)]) board.addMarker(MARKER_TYPE.square, square)
+
+  const cells = []
+  data.moves.forEach((m, i) => {
+    if (i % 2 === 0) cells.push(el("span", i / 2 + 1, "muted"))
+    const b = el("button", m.san); b.setAttribute("aria-current", i + 1 === at); b.onclick = () => go(i + 1); cells.push(b)
+  })
+  $("moves").replaceChildren(...cells)
+  drawChances(at === last && game.result === "*")
+  scroll()
+  const player = game[turn === "w" ? "white" : "black"]
+  if (!exploring && game.result !== "*" && at === last) { $("next").replaceChildren(); scroll(); return }
+  const next = await api("position", exploring ? {fen} : {fen, player})
+  if (key === drawn) { drawNext(next, player, turn, data.moves[at]?.san, at); scroll() }
+}
+
+function scroll() {  // tek kada je ostatak kolone nacrtan, jer od njega zavisi visina spiska
+  const list = $("moves"), active = list.querySelector("[aria-current=true]")
+  list.scrollTop = active ? active.offsetTop - list.offsetTop - list.clientHeight / 2 : 0
+}
+
+// "Sicilian Defense: Najdorf Variation" -> "Najdorf Variation" kada je partija već u sicilijanskoj odbrani
+function short(name) {
+  const now = data.moves.slice(0, ply ?? data.moves.length).findLast(m => m.opening)?.opening
+  const start = now?.split(/[:,]/)[0]
+  return start && name.startsWith(start + ":") ? name.slice(start.length + 2) : name
+}
+
+function drawNext({moves, pieces}, player, turn, played, at) {
+  if (moves.length) {
+    moves.slice(0, 3).forEach((m, i) => board.addArrow(ARROWS[i], m.uci.slice(0, 2), m.uci.slice(2, 4)))
+    const sum = k => moves.reduce((total, m) => total + m[k], 0)
+    const rows = moves.filter((m, i) => i < (exploring ? 12 : 6) || m.san === played)
+    $("next").replaceChildren(
+      el("h2", `Next move: what players chose in ${moves[0].position_games.toLocaleString("en")} past games`),
+      table([["Move"], [""], ["Chance", "num"], ["Games", "num"], [turn === "w" ? "White won" : "Black won", "num"]],
+        rows.flatMap(m => {
+          const row = shareRow(m.san, m.share_pct,
+            [m.games.toLocaleString("en"), pct(100 * m[turn === "w" ? "white_wins" : "black_wins"] / m.games)],
+            m.san === played, () => { chosen = m.opening; continueWith(m, at) })
+          if (!m.opening) return [row]
+          const name = el("tr", "", "name"), cell = el("td", short(m.opening), "muted")
+          cell.colSpan = 5; name.append(cell)
+          return [row, name]
+        })),
+      el("h2", "How those games ended"), wdl(sum("white_wins"), sum("draws"), sum("black_wins")))
+  } else if (exploring) {
+    $("next").replaceChildren(el("p", "Fewer than 20 past games reached this position, so there are no statistics.", "muted"))
+  } else {
+    $("next").replaceChildren(el("h2", `Next move: piece ${player} is likely to move`),
+      el("p", "Fewer than 20 past games reached this position. These are the player's moves with this color in the tournament so far.", "muted"),
+      table([["Piece"], [""], ["Chance", "num"]], pieces.map(p => shareRow(PIECES[p.piece], p.share_pct, []))))
+  }
+}
+
+async function continueWith(move, at) {
+  const moves = [...data.moves.slice(0, at), move]
+  if (!openings.length) openings = await api("openings")
+  explore(moves)
+}
+
+function drawChances(latest) {
+  const c = data.chances.reduce((a, b) => !a || b.ply > a.ply ? b : a, null)
+  if (!latest || !c) { $("chances").replaceChildren(); return }
+  const own = c.color === "white"
+  $("chances").replaceChildren(el("h2", "Result by remaining time and material"),
+    wdl(own ? c.win_pct : c.loss_pct, c.draw_pct, own ? c.loss_pct : c.win_pct),
+    el("div", `From ${c.history_games.toLocaleString("en")} past games where a player had the same clock and material situation.`, "muted"))
+}
+
+function go(to) {
+  const last = data.moves.length
+  to = Math.max(0, Math.min(last, to)); ply = to === last ? null : to
+  if (!exploring) { follow = false; $("follow").hidden = false }
+  draw().catch(fail)
+}
+const at = () => ply ?? data.moves.length
+const steps = [() => go(0), () => go(at() - 1), () => go(at() + 1), () => go(data.moves.length)]
+;[...$("steps").children].forEach((b, i) => b.onclick = steps[i])
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return
+  const i = ["ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown"].indexOf(e.key)
+  if (i >= 0) { e.preventDefault(); steps[i]() }
+})
+$("search").oninput = drawList
+$("tabs").children[0].onclick = showLive
+$("tabs").children[1].onclick = () => showOpenings().catch(fail)
+$("follow").onclick = () => { follow = true; ply = null; current = null; refresh() }
+
+const fail = error => { drawn = ""; $("status").textContent = `Could not load data: ${error.message}` }
+const refresh = async () => { if (!exploring) await loadGames().then(loadGame).catch(fail) }
+const loop = async () => { await refresh(); setTimeout(loop, 2000) }
+const wanted = new URLSearchParams(location.search)
+if (wanted.has("opening")) {
+  // veza sa kontrolne table: ?opening=Sicilian Defense
+  exploring = true
+  showOpenings().then(() => { family = wanted.get("opening"); return openLine(family) }).catch(fail)
+} else if (wanted.get("view") === "openings") showOpenings().catch(fail)
+loop()
+</script>
+</html>
