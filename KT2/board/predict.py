@@ -1,6 +1,7 @@
 """Koji potez bi čovek datog rejtinga najverovatnije odigrao: model Maia-3 (CSSLab, Univerzitet u Torontu).
 
 Nije ocena najboljeg poteza. Model se preuzima pri pravljenju slike (Dockerfile) i nije deo ovog repozitorijuma.
+Ovaj modul koristi i paketna obrada (spark/jobs/time_trouble.py).
 """
 import chess
 import numpy as np
@@ -10,12 +11,12 @@ MODEL = "/model/maia3.onnx"
 session = None
 
 
-def load():
+def load(threads=2):
     global session
     options = onnxruntime.SessionOptions()
     # viši nivo menja raspored memorije i sa ovim modelom ruši proces (isprobano od 1.23 do 1.32)
     options.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
-    options.intra_op_num_threads = 2
+    options.intra_op_num_threads = threads
     session = onnxruntime.InferenceSession(MODEL, options, providers=["CPUExecutionProvider"])
 
 

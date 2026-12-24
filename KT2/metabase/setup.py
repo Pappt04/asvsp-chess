@@ -60,7 +60,11 @@ def main():
         filters = dashboard["filters"]
         parameters = {f: {"id": f, "name": label, "slug": f, "type": "string/=", "sectionId": "string"}
                       for f, label in filters.items()}
-        analysis = title == "Coach: player analysis"  # jedina tabla koja nema smisla bez izabranog igrača
+        # Filteri koji uvek imaju vrednost: analiza nema smisla bez igrača, a otvaranja bez rejting grupe.
+        defaults = {"player": default} if title == "Coach: player analysis" else {"rating": coach.LEVEL} if "rating" in filters else {}
+        if "rating" in filters:
+            parameters["rating"] |= {"default": [coach.LEVEL], "required": True, "values_query_type": "list",
+                                     "values_source_type": "static-list", "values_source_config": {"values": coach.LEVELS}}
         page, board_row, board_height = dashboard["board"]
         address = f"http://{BOARD_HOST}/{page}"
         cards = [{"id": -100, "card_id": None, "col": 0, "row": board_row, "size_x": 24, "size_y": board_height,
@@ -76,9 +80,9 @@ def main():
                     "virtual_card": {"name": None, "display": "text", "visualization_settings": {}, "dataset_query": {},
                                      "archived": False}, "text": sql, **settings}})
                 continue
-            filtered = "{{player}}" in sql
-            tags = {"player": {"id": "player", "name": "player", "display-name": "Player", "type": "text",
-                               **({"required": True, "default": default} if analysis else {})}} if filtered else {}
+            used = [f for f in filters if f"{{{{{f}}}}}" in sql]
+            tags = {f: {"id": f, "name": f, "display-name": filters[f], "type": "text",
+                        **({"required": True, "default": defaults[f]} if f in defaults else {})} for f in used}
             card = api("POST", "/card", {
                 "name": name, "display": display, "visualization_settings": settings, "dashboard_id": dash,
                 "dataset_query": {"type": "native", "database": db, "native": {"query": sql, "template-tags": tags}},
@@ -101,8 +105,7 @@ def main():
                     "values_source_config": {"card_id": card, "value_field": ["field", "Player", {"base-type": "type/Text"}]}}
             cards.append({
                 **place, "card_id": card, "visualization_settings": click,
-                "parameter_mappings": [{"parameter_id": "player", "card_id": card,
-                                        "target": ["variable", ["template-tag", "player"]]}] if filtered else [],
+                "parameter_mappings": [{"parameter_id": f, "card_id": card, "target": ["variable", ["template-tag", f]]} for f in used],
             })
         api("PUT", f"/dashboard/{dash}",
             {"dashcards": cards, "parameters": list(parameters.values()), "width": "full"}, session)

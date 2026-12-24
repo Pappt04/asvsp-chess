@@ -12,6 +12,8 @@ assert najdorf[0]["uci"] == "e2e4" and server.key(najdorf[0]["fen"]).endswith("b
 castle = server.after(chess.Board("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1"), chess.Move.from_uci("e8c8"))
 assert castle["uci"] == "e8c8" and castle["san"] == "O-O-O", castle
 assert [m["san"] for m in server.play("1. e4 c5 2. Nf3")] == ["e4", "c5", "Nf3"]  # kao u player_weak_spots
+assert [server.band(e) for e in (900, 1200, 1399.5, 1800, 2199, 2200, 2700)] == [
+    "Under 1200", "1200-1399", "1200-1399", "1800-1999", "2000-2199", "2200 and over", "2200 and over"]
 
 predict.load()
 best = lambda fen: predict.predict(chess.Board(fen), 1600, 1600)[0]

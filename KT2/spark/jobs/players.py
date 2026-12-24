@@ -4,7 +4,7 @@ spark-submit players.py [igrač ...]    navedeni igrači imaju sve partije u pla
 """
 import sys
 
-from common import BOOK_PLIES, TIME_CLASS
+from common import BOOK_PLIES, TIME_CLASS, rating_band
 from questions import save
 
 MIN_ARCHIVE_GAMES = 100  # igrači iz arhive sa manje partija nemaju dovoljno za zaključke
@@ -98,8 +98,8 @@ RESULTS = {
                 FROM steps JOIN sides USING (game_id) WHERE ply <= {BOOK_PLIES} GROUP BY 1, 2, 3, 4))
         WHERE position_games >= 2""",
 
-    # Potezi koje igrač ponavlja, a donose mu manje nego što rejting predviđa; uz njih učinak istog poteza kod svih igrača i
-    # najbolji čest potez iz arhive. Iznuđen nastavak (isti broj partija dva polupoteza kasnije) nije nova odluka.
+    # Potezi koje igrač ponavlja, a donose mu manje nego što rejting predviđa; uz njih učinak istog poteza i
+    # najbolji čest potez kod igrača iste rejting grupe. Iznuđen nastavak (isti broj partija dva polupoteza kasnije) nije nova odluka.
     "player_weak_spots": f"""
         WITH own AS (
             SELECT player, color, position_key, san, mode(line) AS line, mode(family) AS family, count(*) AS games,
@@ -113,13 +113,14 @@ RESULTS = {
             SELECT *, round(100 * (if(split(position_key, ' ')[1] = 'w', white_wins, black_wins) + draws / 2) / games, 1) AS pct
             FROM next_moves WHERE games >= 100 AND share_pct >= 5),
         best AS (
-            SELECT position_key, max_by(san, pct) AS better_move, max(pct) AS better_pct FROM everyone GROUP BY 1)
+            SELECT rating_band, position_key, max_by(san, pct) AS better_move, max(pct) AS better_pct FROM everyone GROUP BY 1, 2),
+        level AS (SELECT player, {rating_band('avg(elo)')} AS rating_band FROM sides GROUP BY 1)
         SELECT player, color, family, array_join(transform(split(line, ' '), (move, i) ->
                    concat(if(i % 2 = 0, concat(int(i / 2 + 1), '. '), ''), move)), ' ') AS line,
                concat(int(size(split(line, ' ')) / 2 + 1), if(color = 'white', '. ', '... '), san) AS move, san, games, wins, draws, losses, score_pct, expected_pct, points_lost,
-               pct AS everyone_pct, better_move, better_pct
-        FROM own LEFT JOIN best USING (position_key)
-        LEFT JOIN (SELECT position_key, san, pct FROM everyone) USING (position_key, san)
+               pct AS everyone_pct, better_move, better_pct, rating_band
+        FROM own JOIN level USING (player) LEFT JOIN best USING (rating_band, position_key)
+        LEFT JOIN (SELECT rating_band, position_key, san, pct FROM everyone) USING (rating_band, position_key, san)
         WHERE NOT EXISTS (
             SELECT 1 FROM own AS earlier
             WHERE earlier.player = own.player AND earlier.color = own.color AND earlier.games = own.games
@@ -167,6 +168,16 @@ def main(names):
         FROM found WINDOW w AS (PARTITION BY game_id ORDER BY ply)""").cache().createOrReplaceTempView("steps")
     for name, sql in RESULTS.items():
         save(spark, name, sql)
+
+    # Oštećen podatak na putu (neispravna memorija) ne prijavljuje grešku, pa se potezi broje kao u transform.py.
+    wrong = (
+        read("curated/player_games").select("game_id", F.size(F.split("moves", " ")).alias("found"))
+        .join(read("transformed/games").select("game_id", "plies").unionByName(
+            read("transformed/player_games").select("game_id", "plies")), "game_id")
+        .where("found != plies").count()
+    )
+    if wrong:
+        raise SystemExit(f"broj poteza se ne slaže u {wrong} partija, posao treba ponoviti")
 
 
 if __name__ == "__main__":

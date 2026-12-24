@@ -5,20 +5,26 @@ spark-submit questions.py q01_results_by_opening
 import os
 import sys
 
-from common import BOOK_PLIES, MATERIAL_DIFF, TIME_CLASS
+from common import BOOK_PLIES, MATERIAL_DIFF, TIME_CLASS, rating_band
 from curated import MIN_GAMES
 
 THEORY_GAMES = 50  # pozicija je teorija dok je dostigne bar ovoliko partija
 
-RATING_BAND = """CASE WHEN white_elo + black_elo < 3600 THEN '<1800'
-                      WHEN white_elo + black_elo < 4400 THEN '1800-2199' ELSE '2200+' END"""
 
-# Svaka partija dva puta, po jednom iz ugla svakog igrača.
-SIDES = """
-    SELECT game_id, played_at, month, family, 'white' AS color, white AS player, white_elo AS elo, black_elo AS opponent_elo,
-           CASE result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 ELSE 0.5 END AS score FROM games
+def bands(elo):
+    """Red se broji i u svojoj rejting grupi i u grupi 'All ratings', pa svaki odgovor postoji za obe."""
+    return f"explode(array_compact(array('All ratings', {rating_band(elo)}))) AS rating_band"
+
+
+# Partije po rejting grupama, prema proseku dva igrača.
+RATED = f"SELECT *, {bands('(white_elo + black_elo) / 2')} FROM games"
+
+# Svaka partija dva puta, po jednom iz ugla svakog igrača; grupa je prema njegovom rejtingu.
+SIDES = f"""
+    SELECT {bands('white_elo')}, game_id, played_at, month, family, 'white' AS color, white AS player, white_elo AS elo,
+           black_elo AS opponent_elo, CASE result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 ELSE 0.5 END AS score FROM games
     UNION ALL
-    SELECT game_id, played_at, month, family, 'black', black, black_elo, white_elo,
+    SELECT {bands('black_elo')}, game_id, played_at, month, family, 'black', black, black_elo, white_elo,
            CASE result WHEN '0-1' THEN 1.0 WHEN '1-0' THEN 0.0 ELSE 0.5 END FROM games"""
 
 QUESTIONS = {
@@ -27,77 +33,77 @@ QUESTIONS = {
         SELECT rating_band, family, games, white_pct, draw_pct, black_pct,
                RANK() OVER (PARTITION BY rating_band ORDER BY white_pct + draw_pct / 2 DESC) AS white_rank
         FROM (
-            SELECT {RATING_BAND} AS rating_band, family, count(*) AS games,
+            SELECT rating_band, family, count(*) AS games,
                    round(100 * avg(int(result = '1-0')), 1) AS white_pct,
                    round(100 * avg(int(result = '1/2-1/2')), 1) AS draw_pct,
                    round(100 * avg(int(result = '0-1')), 1) AS black_pct
-            FROM games WHERE white_elo IS NOT NULL AND black_elo IS NOT NULL
-            GROUP BY 1, 2 HAVING count(*) >= 200)""",
+            FROM rated GROUP BY 1, 2 HAVING count(*) >= 200)""",
 
     # 2. Popularnost: udeo porodice u partijama godine, pa promena prema prethodnoj godini.
     "q02_popularity_trend": """
         WITH yearly AS (
-            SELECT year(to_date(month, 'yyyy-MM')) AS year, family, count(*) AS games FROM games GROUP BY 1, 2),
+            SELECT rating_band, year(to_date(month, 'yyyy-MM')) AS year, family, count(*) AS games FROM rated GROUP BY 1, 2, 3),
         shares AS (
-            SELECT *, 100 * games / SUM(games) OVER (PARTITION BY year) AS share_pct,
-                   SUM(games) OVER (PARTITION BY family) AS family_games FROM yearly)
-        SELECT year, family, games, round(share_pct, 2) AS share_pct,
+            SELECT *, 100 * games / SUM(games) OVER (PARTITION BY rating_band, year) AS share_pct,
+                   SUM(games) OVER (PARTITION BY rating_band, family) AS family_games FROM yearly)
+        SELECT rating_band, year, family, games, round(share_pct, 2) AS share_pct,
                round(share_pct - CASE WHEN LAG(year) OVER w = year - 1 THEN LAG(share_pct) OVER w END, 2) AS change_pp
         FROM shares WHERE family_games >= 1000
-        WINDOW w AS (PARTITION BY family ORDER BY year)""",
+        WINDOW w AS (PARTITION BY rating_band, family ORDER BY year)""",
 
     # 3. Deset najigranijih porodica po godini i pomeraj na rang listi.
     "q03_top_openings": """
         WITH ranked AS (
-            SELECT year, family, games, DENSE_RANK() OVER (PARTITION BY year ORDER BY games DESC) AS position
-            FROM (SELECT year(to_date(month, 'yyyy-MM')) AS year, family, count(*) AS games FROM games GROUP BY 1, 2)),
+            SELECT *, DENSE_RANK() OVER (PARTITION BY rating_band, year ORDER BY games DESC) AS position
+            FROM (SELECT rating_band, year(to_date(month, 'yyyy-MM')) AS year, family, count(*) AS games FROM rated GROUP BY 1, 2, 3)),
         moved AS (
             SELECT *, CASE WHEN LAG(year) OVER w = year - 1 THEN LAG(position) OVER w END AS previous_position
-            FROM ranked WINDOW w AS (PARTITION BY family ORDER BY year))
+            FROM ranked WINDOW w AS (PARTITION BY rating_band, family ORDER BY year))
         SELECT *, previous_position - position AS places_gained FROM moved WHERE position <= 10""",
 
     # 4. Prosečna dužina partije.
     "q04_game_length": f"""
-        SELECT family, result, {RATING_BAND} AS rating_band, count(*) AS games,
-               round(avg(plies) / 2, 1) AS avg_moves
-        FROM games WHERE white_elo IS NOT NULL AND black_elo IS NOT NULL
+        SELECT family, result, rating_band, count(*) AS games, round(avg(plies) / 2, 1) AS avg_moves
+        FROM rated
         GROUP BY 1, 2, 3 HAVING count(*) >= 50""",
 
     # 5. Remiji kroz godine po razlici u rejtingu, sa kliznim prosekom od tri godine.
     "q05_draws": """
-        SELECT *, round(AVG(draw_pct) OVER (PARTITION BY elo_gap ORDER BY year ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2)
+        SELECT *, round(AVG(draw_pct) OVER (PARTITION BY rating_band, elo_gap ORDER BY year ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2)
                   AS draw_pct_3y
         FROM (
-            SELECT year(to_date(month, 'yyyy-MM')) AS year,
+            SELECT rating_band, year(to_date(month, 'yyyy-MM')) AS year,
                    CASE WHEN abs(white_elo - black_elo) < 50 THEN '0-49' WHEN abs(white_elo - black_elo) < 100 THEN '50-99'
                         WHEN abs(white_elo - black_elo) < 200 THEN '100-199' ELSE '200+' END AS elo_gap,
                    count(*) AS games, round(100 * avg(int(result = '1/2-1/2')), 2) AS draw_pct
-            FROM games WHERE white_elo IS NOT NULL AND black_elo IS NOT NULL GROUP BY 1, 2)""",
+            FROM rated WHERE white_elo IS NOT NULL AND black_elo IS NOT NULL GROUP BY 1, 2, 3)""",
 
     # 6. Najbolji igrači po porodici otvaranja i boji.
     # Redosled po donjoj granici Vilsonovog intervala (95%), a ne po samom učinku: 90 od 100 vredi više nego 10 od 10.
     "q06_best_players": f"""
-        SELECT family, color, player, games, score_pct, avg_elo, place FROM (
-            SELECT *, ROW_NUMBER() OVER (PARTITION BY family, color ORDER BY
+        SELECT rating_band, family, color, player, games, score_pct, avg_elo, place FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY rating_band, family, color ORDER BY
                           (p + 1.9208 / games - 1.96 * sqrt(p * (1 - p) / games + 0.9604 / (games * games))) / (1 + 3.8416 / games)
                           DESC, avg_elo DESC, player) AS place
             FROM (
-                SELECT family, color, player, count(*) AS games, round(100 * avg(score), 1) AS score_pct,
+                SELECT rating_band, family, color, player, count(*) AS games, round(100 * avg(score), 1) AS score_pct,
                        round(avg(elo)) AS avg_elo, CAST(avg(score) AS DOUBLE) AS p
-                FROM ({SIDES}) GROUP BY 1, 2, 3 HAVING count(*) >= 10))
+                FROM ({SIDES}) GROUP BY 1, 2, 3, 4 HAVING count(*) >= 10))
         WHERE place <= 10""",
 
     # 7. Najduži nizovi pobeda. Između meseci uzorak ima prazninu, pa niz ne prelazi iz meseca u mesec.
     "q07_win_streaks": f"""
         WITH numbered AS (
-            SELECT *, ROW_NUMBER() OVER (PARTITION BY player, month ORDER BY played_at, game_id)
-                    - ROW_NUMBER() OVER (PARTITION BY player, month, score = 1 ORDER BY played_at, game_id) AS island
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY rating_band, player, month ORDER BY played_at, game_id)
+                    - ROW_NUMBER() OVER (PARTITION BY rating_band, player, month, score = 1 ORDER BY played_at, game_id) AS island
             FROM ({SIDES}))
-        SELECT player, count(*) AS wins, min(played_at) AS first_win, max(played_at) AS last_win,
-               round(avg(elo)) AS avg_elo, round(avg(opponent_elo)) AS avg_opponent_elo
-        FROM numbered WHERE score = 1
-        GROUP BY player, month, island
-        ORDER BY wins DESC, avg_opponent_elo DESC LIMIT 100""",
+        SELECT * FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY rating_band ORDER BY wins DESC, avg_opponent_elo DESC, player) AS place
+            FROM (
+                SELECT rating_band, player, count(*) AS wins, min(played_at) AS first_win, max(played_at) AS last_win,
+                       round(avg(elo)) AS avg_elo, round(avg(opponent_elo)) AS avg_opponent_elo
+                FROM numbered WHERE score = 1 GROUP BY rating_band, player, month, island))
+        WHERE place <= 50""",
 
     # 8. Polupotez posle kog partija napušta teoriju.
     "q08_theory_exit": f"""
@@ -108,17 +114,17 @@ QUESTIONS = {
             SELECT DISTINCT game_id,
                    MAX(CASE WHEN position_games >= {THEORY_GAMES} THEN ply END) OVER (PARTITION BY game_id) AS last_theory_ply
             FROM seen)
-        SELECT family, count(*) AS games, round(avg(last_theory_ply), 1) AS avg_theory_ply,
+        SELECT rating_band, family, count(*) AS games, round(avg(last_theory_ply), 1) AS avg_theory_ply,
                percentile_approx(last_theory_ply, 0.5) AS median_theory_ply, max(last_theory_ply) AS max_theory_ply
-        FROM exits JOIN games USING (game_id)
-        GROUP BY family HAVING count(*) >= 200""",
+        FROM exits JOIN rated USING (game_id)
+        GROUP BY 1, 2 HAVING count(*) >= 200""",
 
     # 9. Otvaranja u kojima igrač slabiji za bar 100 poena najčešće pobeđuje.
     "q09_upsets": f"""
-        SELECT family, color AS underdog_color, count(*) AS games, round(100 * avg(int(score = 1)), 1) AS upset_pct,
+        SELECT rating_band, family, color AS underdog_color, count(*) AS games, round(100 * avg(int(score = 1)), 1) AS upset_pct,
                round(avg(opponent_elo - elo)) AS avg_elo_gap
         FROM ({SIDES}) WHERE opponent_elo - elo >= 100
-        GROUP BY 1, 2 HAVING count(*) >= 200""",
+        GROUP BY 1, 2, 3 HAVING count(*) >= 200""",
 
     # 10. Ishod prema preostalom vremenu (decili) i materijalu; vreme po potezu iz prethodnog stanja sata.
     # Uzima se svaki peti potez igrača: susedni potezi su skoro isto stanje, a sortiranje je pet puta manje.
@@ -128,29 +134,29 @@ QUESTIONS = {
                    LAG(clock_seconds, 2) OVER (PARTITION BY game_id ORDER BY ply) AS previous_clock
             FROM moves),
         states AS (
-            SELECT {TIME_CLASS} AS time_class, 100 * clock_seconds / base_seconds AS clock_pct,
+            SELECT rating_band, {TIME_CLASS} AS time_class, 100 * clock_seconds / base_seconds AS clock_pct,
                    previous_clock + increment_seconds - clock_seconds AS seconds_spent,
                    CASE WHEN {MATERIAL_DIFF} <= -3 THEN '-3 or less' WHEN {MATERIAL_DIFF} < 0 THEN '-1 to -2'
                         WHEN {MATERIAL_DIFF} = 0 THEN 'even' WHEN {MATERIAL_DIFF} < 3 THEN '+1 to +2'
                         ELSE '+3 or more' END AS material,
                    CASE WHEN result = '1/2-1/2' THEN 0.5 WHEN (result = '1-0') = (ply % 2 = 1) THEN 1.0 ELSE 0.0 END AS score
-            FROM timed JOIN games USING (game_id)
+            FROM timed JOIN rated USING (game_id)
             WHERE previous_clock IS NOT NULL AND base_seconds > 0 AND ply % 10 IN (0, 1)),
-        tiles AS (SELECT *, NTILE(10) OVER (PARTITION BY time_class ORDER BY clock_pct) AS clock_decile FROM states)
-        SELECT time_class, clock_decile, material, count(*) AS positions,
+        tiles AS (SELECT *, NTILE(10) OVER (PARTITION BY rating_band, time_class ORDER BY clock_pct) AS clock_decile FROM states)
+        SELECT rating_band, time_class, clock_decile, material, count(*) AS positions,
                round(min(clock_pct), 1) AS clock_pct_from, round(max(clock_pct), 1) AS clock_pct_to,
                round(avg(seconds_spent), 1) AS avg_seconds_spent,
                round(100 * avg(int(score = 1)), 1) AS win_pct, round(100 * avg(int(score = 0.5)), 1) AS draw_pct,
                round(100 * avg(int(score = 0)), 1) AS loss_pct
-        FROM tiles GROUP BY 1, 2, 3""",
+        FROM tiles GROUP BY 1, 2, 3, 4""",
     # Sledeća dva nisu među deset pitanja, već služe za prikaz partija i otvaranja (board/).
     # Varijante unutar otvaranja, npr. sve sicilijanske odbrane, sa udelom i ishodom.
     "opening_variations": f"""
         WITH counted AS (
-            SELECT family, opening, count(*) AS games, count_if(result = '1-0') AS white_wins,
+            SELECT rating_band, family, opening, count(*) AS games, count_if(result = '1-0') AS white_wins,
                    count_if(result = '1/2-1/2') AS draws, count_if(result = '0-1') AS black_wins
-            FROM games WHERE family <> '' GROUP BY 1, 2),
-        shares AS (SELECT *, SUM(games) OVER (PARTITION BY family) AS family_games FROM counted)
+            FROM rated WHERE family <> '' GROUP BY 1, 2, 3),
+        shares AS (SELECT *, SUM(games) OVER (PARTITION BY rating_band, family) AS family_games FROM counted)
         SELECT *, round(100 * games / family_games, 1) AS share_pct FROM shares WHERE games >= {MIN_GAMES}""",
     # Šta se u poziciji iz knjige do sada igralo i sa kojim ishodom.
     "next_moves": f"""
@@ -160,10 +166,10 @@ QUESTIONS = {
                        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -') AS position_key
             FROM moves WHERE ply <= {BOOK_PLIES}),
         counted AS (
-            SELECT position_key, san, count(*) AS games, count_if(result = '1-0') AS white_wins,
+            SELECT rating_band, position_key, san, count(*) AS games, count_if(result = '1-0') AS white_wins,
                    count_if(result = '1/2-1/2') AS draws, count_if(result = '0-1') AS black_wins
-            FROM steps JOIN games USING (game_id) GROUP BY 1, 2),
-        shares AS (SELECT *, SUM(games) OVER (PARTITION BY position_key) AS position_games FROM counted)
+            FROM steps JOIN rated USING (game_id) GROUP BY 1, 2, 3),
+        shares AS (SELECT *, SUM(games) OVER (PARTITION BY rating_band, position_key) AS position_games FROM counted)
         SELECT *, round(100 * games / position_games, 1) AS share_pct FROM shares WHERE position_games >= {MIN_GAMES}""",
 }
 
@@ -196,6 +202,7 @@ def main(name):
     spark = SparkSession.builder.appName(name).getOrCreate()
     for table in ("games", "moves"):
         spark.read.format("delta").load(f"/lake/transformed/{table}").createOrReplaceTempView(table)
+    spark.sql(RATED).createOrReplaceTempView("rated")
     save(spark, name, QUESTIONS[name])
 
 

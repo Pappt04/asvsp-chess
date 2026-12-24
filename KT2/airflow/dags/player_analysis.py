@@ -28,7 +28,11 @@ def player_analysis():
         task_id="players", bash_command="spark-submit /jobs/players.py $NAMES", retries=2,
         env={"NAMES": names}, append_env=True,
     )
-    create_lakehouse >> names >> transform >> players
+    time_trouble = BashOperator(
+        task_id="time_trouble", bash_command="spark-submit /jobs/time_trouble.py $NAMES", retries=2,
+        env={"NAMES": names}, append_env=True,
+    )
+    create_lakehouse >> names >> transform >> players >> time_trouble
 
 
 player_analysis()

@@ -18,7 +18,7 @@ def main(player):
     random.seed(1)
     rows = query("SELECT game_id, color, moves, white_elo, black_elo FROM player_games WHERE player = %s ORDER BY game_id", player)
     popular = {row["position_key"]: row["san"] for row in query(
-        "SELECT DISTINCT ON (position_key) position_key, san FROM next_moves ORDER BY position_key, games DESC, san")}
+        "SELECT DISTINCT ON (position_key) position_key, san FROM next_moves WHERE rating_band = 'All ratings' ORDER BY position_key, games DESC, san")}
     stages = {"potezi 1-10": [], "potezi 11-25": [], "potezi 26+": []}
     history = []  # samo pozicije koje arhiva poznaje: (arhiva pogodila, model pogodio)
     for game in random.sample(rows, min(GAMES, len(rows))):

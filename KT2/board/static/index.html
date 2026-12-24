@@ -7,56 +7,74 @@
 <link rel="stylesheet" href="cm-chessboard/assets/extensions/markers/markers.css">
 <link rel="stylesheet" href="cm-chessboard/assets/extensions/arrows/arrows.css">
 <style>
+  :root { color-scheme: light dark; --page: #f4f3f0; --panel: #ffffff; --text: #24221f; --muted: #6a665f; --line: #dcd9d2; --accent: #2f6f4f; }
+  @media (prefers-color-scheme: dark) { :root { --page: #171613; --panel: #211f1c; --text: #dedad2; --muted: #a19c92; --line: #37342f; --accent: #86b89b; } }
   * { box-sizing: border-box; }
-  body { margin: 0; height: 100vh; font: 14px/1.4 system-ui, sans-serif; color: #2b2b2b; background: #fff;
-         display: grid; grid-template-columns: 230px auto minmax(300px, 1fr); }
-  h2 { font-size: 13px; margin: 0 0 6px; }
+  body { margin: 0; height: 100vh; font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: var(--page);
+         display: grid; grid-template-columns: 280px auto minmax(300px, 1fr); }
+  h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
-  button:focus-visible, input:focus-visible { outline: 2px solid #2f6f4f; outline-offset: -2px; }
-  .muted { color: #666; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .muted { color: var(--muted); }
   .num { font-variant-numeric: tabular-nums; text-align: right; }
-  #list { border-right: 1px solid #ddd; display: flex; flex-direction: column; min-height: 0; }
-  #list input { margin: 8px; padding: 5px 7px; font: inherit; border: 1px solid #bbb; border-radius: 3px; }
-  #follow { margin: 0 8px 8px; padding: 0; text-decoration: underline; }
-  #games { overflow-y: auto; }
-  #tabs { display: flex; } #tabs button { flex: 1; padding: 8px 4px; text-align: center; border-bottom: 2px solid #ddd; }
-  #tabs button[aria-pressed=true] { border-color: #2f6f4f; font-weight: 700; }
+  .note { font-size: 11px; color: var(--muted); border-bottom: 1px dotted var(--muted); margin-left: 6px; font-weight: 400; cursor: help; }
+  #list, #right, #middle { background: var(--panel); }
+  #list { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  #list input, #list select { margin: 8px; padding: 5px 7px; font: inherit; color: var(--text); background: var(--panel);
+                              border: 1px solid var(--line); border-radius: 2px; }
+  #follow { margin: 0 8px 8px; padding: 0; text-decoration: underline; color: var(--accent); }
+  #games { overflow-y: auto; min-height: 0; }
+  #tabs { display: flex; border-bottom: 1px solid var(--line); }
+  #tabs button { flex: 1; padding: 9px 4px; text-align: center; white-space: nowrap; color: var(--muted); border-bottom: 2px solid transparent; }
+  #tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--text); font-weight: 600; }
   #who { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 8px 0; } #who select { flex: 1 1 100%; min-width: 0; width: 100%; font: inherit; padding: 4px; }
+  #who select, #level { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+  #level { margin: 8px 8px 0; font: inherit; padding: 4px; } #level[hidden] { display: none; }
   #who[hidden] { display: none; } #pinned { flex: 1 1 100%; }
-  #who button { flex: 1; text-align: center; border: 1px solid #bbb; border-radius: 3px; padding: 3px; }
-  #who button[aria-pressed=true] { background: #2f6f4f; color: #fff; border-color: #2f6f4f; }
-  #games button.variation { padding-left: 20px; } #games button:disabled { cursor: default; }
-  #next button { padding: 0; text-decoration: underline; }
-  #games button { display: block; width: 100%; padding: 6px 10px; border-top: 1px solid #eee; }
-  #games button[aria-current=true] { background: #e6eee9; }
-  #games span { display: flex; justify-content: space-between; gap: 6px; }
+  #who button { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 2px; padding: 3px; }
+  #who button[aria-pressed=true] { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+  #games button:disabled { cursor: default; }
+  #games button.variation { padding-left: 20px; }
+  #games > button { display: block; width: 100%; padding: 6px 10px; border-top: 1px solid var(--line); }
+  #games > button[aria-current=true] { box-shadow: inset 3px 0 0 var(--accent); }
+  #games .game { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 5px 8px 5px 10px; }
+  #games .pair { display: grid; grid-template-columns: 1fr auto; column-gap: 6px; }
+  #games .pair span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #games .rating, #games .state { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  #games span.sub { display: flex; justify-content: space-between; gap: 6px; }
+  #games span.top { display: flex; justify-content: space-between; gap: 6px; }
   #middle { padding: 8px 16px; width: calc(100vh - 82px); min-width: 300px; max-width: 52vw; }
   #middle.turned { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
   .side { display: flex; gap: 8px; align-items: baseline; height: 32px; }
-  .side b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .clock { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; }
-  .turn .clock { font-weight: 700; }
+  .turn .clock { font-weight: 700; color: var(--accent); }
   .cm-chessboard .arrow-line { opacity: 1 !important; }
   .cm-chessboard .arrow.a0 { opacity: .8; } .cm-chessboard .arrow.a1 { opacity: .5; } .cm-chessboard .arrow.a2 { opacity: .28; }
-  .cm-chessboard .arrow-line { stroke: #2f6f4f; } .cm-chessboard .arrow-head { fill: #2f6f4f; }
-  #right { min-width: 0; padding: 8px 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+  .cm-chessboard .arrow-line { stroke: var(--accent); } .cm-chessboard .arrow-head { fill: var(--accent); }
+  #right { min-width: 0; padding: 0 16px 8px; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+  #right > * { padding: 10px 0; border-top: 1px solid var(--line); }
+  #right > :first-child { border-top: 0; padding-top: 12px; }
+  #status { font-weight: 600; }
+  #last[hidden], #next:empty, #chances:empty { display: none; } #last b { font-weight: 600; color: var(--accent); }
+  #steps { display: flex; gap: 4px; }
+  #steps button { border: 1px solid var(--line); border-radius: 2px; padding: 2px 10px; }
   #moves { display: grid; grid-template-columns: 34px 1fr 1fr; align-content: start; height: 130px; flex: none;
-           overflow-y: auto; border: 1px solid #ddd; }
-  #last[hidden] { display: none; } #last b { font-weight: 700; }
-  #moves > * { padding: 2px 8px; } #moves button[aria-current=true] { background: #2f6f4f; color: #fff; }
-  #steps button { border: 1px solid #bbb; border-radius: 3px; padding: 2px 10px; margin-right: 4px; }
-  table { width: 100%; border-collapse: collapse; } th { font-weight: 400; color: #666; text-align: left; }
-  td, th { padding: 2px 8px 2px 0; } tr.name td { padding: 0 0 5px; font-size: 13px; } th.num { text-align: right; } tr.played td:first-child { font-weight: 700; }
-  .bar { height: 10px; background: #2f6f4f; } .wide { width: 38%; }
-  .wdl { display: flex; height: 14px; border: 1px solid #555; }
-  .wdl i:nth-child(1) { background: #fff; } .wdl i:nth-child(2) { background: #a5a5a5; } .wdl i:nth-child(3) { background: #333; }
-  .result { display: grid; grid-template-columns: 1fr; gap: 2px; margin-bottom: 8px; }
+           overflow-y: auto; border: 1px solid var(--line); }
+  #moves > * { padding: 2px 8px; } #moves button[aria-current=true] { background: var(--accent); color: var(--panel); }
+  table { width: 100%; border-collapse: collapse; } th { font-weight: 400; white-space: nowrap; color: var(--muted); text-align: left; }
+  td, th { padding: 3px 8px 3px 0; } tr.name td { padding: 0 0 5px; font-size: 13px; } th.num { text-align: right; } tr.played td:first-child { font-weight: 600; }
+  .bar { height: 8px; background: var(--accent); } .wide { width: 38%; }
+  .wdl { display: flex; height: 12px; border: 1px solid var(--line); }
+  .wdl i:nth-child(1) { background: #d9c7a3; } .wdl i:nth-child(2) { background: #a5a5a5; } .wdl i:nth-child(3) { background: #333333; }
+  .result { display: grid; grid-template-columns: 1fr; gap: 4px; }
   @media (max-width: 860px) { body { height: auto; grid-template-columns: 1fr; } #games { max-height: 180px; }
     #middle { width: 100%; max-width: none; } #list { border-right: 0; } }
 </style>
 <section id="list">
-  <div id="tabs"><button>Live games</button><button>Openings</button><button>Player</button></div>
+  <div id="tabs"><button>Live</button><button>Openings</button><button>Player</button></div>
   <div id="who" hidden><select id="player" aria-label="Player"></select><span id="pinned" hidden></span><button>White</button><button>Black</button></div>
+  <select id="level" aria-label="Rating range" hidden></select>
   <input id="search" type="search">
   <button id="follow" hidden>Follow the top-rated game</button>
   <div id="games"></div>
@@ -84,6 +102,10 @@ const $ = id => document.getElementById(id)
 const el = (tag, text = "", cls = "") => Object.assign(document.createElement(tag), {textContent: text, className: cls})
 const START = FEN.start.split(" ").length > 1 ? FEN.start : FEN.start + " w KQkq - 0 1"
 const TYPICAL = 1600  // rejting za predviđanje kada nije poznato ko igra
+const ALL = "All ratings"
+const LEVELS = {[ALL]: TYPICAL, "Under 1200": 1100, "1200-1399": 1300, "1400-1599": 1500, "1600-1799": 1700, "1800-1999": 1900,
+                "2000-2199": 2100, "2200 and over": 2300}  // rejting grupa -> rejting za predviđanje
+let level = ALL        // rejting grupa u kartici Openings
 const ARROWS = [0, 1, 2].map(i => ({class: "a" + i}))
 const board = new Chessboard($("board"), {
   position: START, assetsUrl: "./cm-chessboard/assets/",
@@ -92,6 +114,7 @@ const board = new Chessboard($("board"), {
 
 let exploring = false  // false = partija uživo, true = istraživanje otvaranja; tada je data.moves izabrani niz poteza
 let rating = TYPICAL
+let levelPinned = false  // grupu bira filter kontrolne table
 let pinned = null  // igrač koga određuje kontrolna tabla
 let scout = null, color = "white", opened = null  // igrač koji se analizira, njegova boja, partija izabrana na kontrolnoj tabli
 let openings = [], family = null, chosen = null
@@ -135,6 +158,7 @@ function shareRow(name, share, extra, played, onclick) {
 function drawList() {
   [...$("tabs").children].forEach((b, i) => b.setAttribute("aria-pressed", i === (!exploring ? 0 : scout ? 2 : 1)))
   $("who").hidden = !scout
+  $("level").hidden = !exploring || !!scout || levelPinned
   ;[...$("who").querySelectorAll("button")].forEach((b, i) => b.setAttribute("aria-pressed", color === ["white", "black"][i]))
   $("search").placeholder = exploring ? "Find an opening" : "Find a player"
   $("search").setAttribute("aria-label", $("search").placeholder)
@@ -144,12 +168,14 @@ function drawList() {
 
 function drawOpenings() {
   const text = $("search").value.toLowerCase(), all = openings.reduce((a, o) => a + o.games, 0), rows = [], seen = new Set()
-  const add = (cls, name, right, below, active, onclick) => {
-    const b = el("button", "", cls), top = el("span", name), side = el("span", right, "num")
-    top.append(side); b.append(top, el("span", below, "muted")); b.setAttribute("aria-current", active)
+  const add = (cls, name, right, below, active, onclick, tail = "", title = "") => {
+    const b = el("button", "", cls), top = el("span", name, "top"), side = el("span", right, "num"), sub = el("span", "", "sub")
+    top.append(side); sub.append(el("span", below, "muted"), el("span", tail, "num")); sub.title = title
+    b.append(top, sub); b.setAttribute("aria-current", active)
     b.onclick = onclick; b.disabled = !onclick; rows.push(b)
   }
-  const result = o => scout ? `scores ${pct(o.score_pct)}, expected ${pct(o.expected_pct)}` : `W ${pct(100 * o.white_wins / o.games)} · D ${pct(100 * o.draws / o.games)} · B ${pct(100 * o.black_wins / o.games)}`
+  const result = o => scout ? [`${Math.round(o.score_pct)} / ${Math.round(o.expected_pct)}`, "Score / expected, %"]
+    : [`${Math.round(100 * o.white_wins / o.games)} / ${Math.round(100 * o.draws / o.games)} / ${Math.round(100 * o.black_wins / o.games)}`, "White wins / draws / Black wins, %"]
   for (const o of openings) {
     const hit = text && o.opening.toLowerCase().includes(text)
     if (text && !hit && !o.family.toLowerCase().includes(text)) continue
@@ -160,9 +186,10 @@ function drawOpenings() {
     }
     if (o.family !== family && !(hit && text.length > 2)) continue
     const short = o.opening === o.family ? "No named variation" : o.opening.slice(o.family.length).replace(/^[:,\s]+/, "")
+    const [tail, title] = result(o)
     add("variation", short, `${o.share_pct < 1 ? "<1" : Math.round(o.share_pct)}%`,
-        `${o.games.toLocaleString("en")} games · ${result(o)}`, chosen === o.opening && o.opening !== o.family,
-        o.known ? () => openLine(o.opening) : null)
+        `${o.games.toLocaleString("en")} games`, chosen === o.opening && o.opening !== o.family,
+        o.known ? () => openLine(o.opening) : null, tail, title)
   }
   $("games").replaceChildren(...rows)
   if (!rows.length) $("games").append(el("p", openings.length ? "No openings found." : "Opening statistics appear after batch processing.", "muted"))
@@ -185,11 +212,11 @@ function turnBoard(bottom) {  // uz tablu se okreću i imena
 }
 
 async function loadOpenings() {
-  openings = scout ? await api("repertoire", {player: scout, color}) : await api("openings")
+  openings = scout ? await api("repertoire", {player: scout, color}) : await api("openings", {rating: level})
 }
 
 async function showOpenings() {
-  exploring = true; scout = null; opened = null; rating = TYPICAL; $("search").value = ""
+  exploring = true; scout = null; opened = null; rating = LEVELS[level]; $("search").value = ""
   turnBoard("white")
   await loadOpenings()
   explore([])
@@ -225,11 +252,10 @@ function drawGames() {
   const text = $("search").value.toLowerCase()
   const shown = games.filter(g => `${g.white} ${g.black}`.toLowerCase().includes(text))
   $("games").replaceChildren(...shown.slice(0, 200).map(g => {
-    const b = el("button"); b.setAttribute("aria-current", g.game_id === current)
-    for (const [name, elo] of [[g.white, g.white_elo], [g.black, g.black_elo]]) {
-      const row = el("span", name); row.append(el("span", elo ?? "", "muted")); b.append(row)
-    }
-    b.append(el("span", g.result === "*" ? `move ${Math.ceil(g.ply / 2)}` : g.result, "muted"))
+    const b = el("button", "", "game"); b.setAttribute("aria-current", g.game_id === current)
+    const pair = el("span", "", "pair")
+    for (const [name, elo] of [[g.white, g.white_elo], [g.black, g.black_elo]]) pair.append(el("span", name), el("span", elo ?? "", "rating"))
+    b.append(pair, el("span", g.result === "*" ? `move ${Math.ceil(g.ply / 2)}` : g.result, "state"))
     b.onclick = () => { follow = false; select(g.game_id) }
     return b
   }))
@@ -296,7 +322,7 @@ async function draw() {
   // poslednji potez uživo: jedan dodatni zahtev za poziciju pre njega, u kojoj je igrao taj potez
   const live = !exploring && at === last && last > 0
   const [next, previous] = await Promise.all([
-    api("position", {fen, elo, opponent_elo, ...(scout && {scout, color})}),
+    api("position", {fen, elo, opponent_elo, ...(scout ? {scout, color} : exploring && {rating: level})}),
     live ? api("position", {fen: data.moves[last - 2]?.fen ?? START, elo: opponent_elo, opponent_elo: elo}) : null])
   if (key === drawn) {
     drawNext(next, elo, turn, data.moves[at]?.san, at)
@@ -318,8 +344,8 @@ function short(name) {
 }
 
 // Koliko je potez bio očekivan: place je mesto u listi, chance procenat
-const verdict = (place, chance) => place === 0 ? "the most likely move" : chance >= 10 ? "a common choice"
-  : chance >= 3 ? "an unusual choice" : "a surprise"
+const verdict = (place, chance) => place === 0 ? "expected" : chance >= 10 ? "a common choice"
+  : chance >= 3 ? "unusual" : "a surprise"
 
 // Poslednji odigrani potez prema predviđanju za poziciju pre njega
 function lastLine(previous, move, elo) {
@@ -327,30 +353,35 @@ function lastLine(previous, move, elo) {
   $("last").hidden = !hit
   if (!hit) return
   const share = hit.chance_pct < 1 ? "under 1%" : pct(hit.chance_pct)
-  $("last").replaceChildren(el("b", `Last move ${move.san}: `), `${verdict(place, hit.chance_pct)}, ${share} chance at rating ${Math.round(elo)}`)
+  $("last").replaceChildren(el("b", `Last move ${move.san}: `),
+    `${verdict(place, hit.chance_pct)}, ${hit.chance_pct < 3 ? "only " : ""}${share} of ${Math.round(elo)}-rated players choose it`)
 }
 
 // Šta bi čovek tog rejtinga najverovatnije odigrao i koliko je odigrani potez bio očekivan
 function predictedMoves(predicted, elo, played, at) {
   if (!predicted.length) return []
   const place = predicted.findIndex(m => m.san === played), hit = predicted[place]
-  const box = [el("h2", `Most likely move at rating ${Math.round(elo)}`)]
+  const title = el("h2", `Most likely move at rating ${Math.round(elo)}`)
+  title.append(Object.assign(el("span", "Maia-3", "note"), {title: "Prediction of the Maia-3 model, trained on human games. It shows what people tend to play, not the best move."}))
+  const box = [title]
   if (hit) box.push(el("p", `${played} was played: ${verdict(place, hit.chance_pct)}.`))
   box.push(table([["Move"], [""], ["Chance", "num"]], predicted.filter((m, i) => i < 5 || i === place)
       .map(m => shareRow(m.san, m.chance_pct, [], m.san === played, () => { chosen = m.opening; continueWith(m, at) }))),
-    el("p", "Prediction of the Maia-3 model, trained on human games. It shows what people tend to play, not the best move.", "muted"))
+  )
   return box
 }
 
-function pastMoves(moves, turn, played, at) {
-  if (!moves.length) return [el("p", scout ? `${scout} reached this position with ${color} fewer than twice, so there are no statistics.`
-    : "Fewer than 20 past games reached this position, so there are no statistics.", "muted")]
+function pastMoves(moves, level, turn, played, at) {
+  const who = level === ALL ? "players of all ratings" : `players rated ${level}`
+  if (!moves.length) return [el("p", scout ? `No statistics: ${scout} reached this position as ${color} fewer than twice.`
+    : "No statistics: fewer than 20 past games.", "muted")]
   const sum = k => moves.reduce((total, m) => total + m[k], 0)
   const rows = moves.filter((m, i) => i < (exploring ? 12 : 6) || m.san === played)
   return [
     el("h2", scout ? `${turn === color[0] ? `What ${scout} played` : `What opponents played against ${scout}`} in ${moves[0].position_games.toLocaleString("en")} games`
-      : `What players chose in ${moves[0].position_games.toLocaleString("en")} past games`),
-    table([["Move"], [""], ["Share", "num"], ["Games", "num"], ...(scout ? [["Everyone", "num"]] : []), [turn === "w" ? "White won" : "Black won", "num"]],
+      : `What ${who} chose in ${moves[0].position_games.toLocaleString("en")} past games`),
+    ...(scout && level !== ALL ? [el("p", `Peers: share of the move among ${who}`, "muted")] : []),
+    table([["Move"], [""], ["Share", "num"], ["Games", "num"], ...(scout ? [[level === ALL ? "Everyone" : "Peers", "num"]] : []), [turn === "w" ? "White won" : "Black won", "num"]],
       rows.flatMap(m => {
         const row = shareRow(m.san, m.share_pct,
           [m.games.toLocaleString("en"), ...(scout ? [m.everyone_pct == null ? "" : pct(m.everyone_pct)] : []), pct(100 * m[turn === "w" ? "white_wins" : "black_wins"] / m.games)],
@@ -363,11 +394,11 @@ function pastMoves(moves, turn, played, at) {
     el("h2", "How those games ended"), wdl(sum("white_wins"), sum("draws"), sum("black_wins"))]
 }
 
-function drawNext({moves, predicted}, elo, turn, played, at) {
+function drawNext({moves, level, predicted}, elo, turn, played, at) {
   // U partiji je prvo predviđanje, a pri istraživanju otvaranja istorija; strelice prate prvu tabelu.
   const history = exploring && !opened && moves.length
   ;(history ? moves : predicted).slice(0, 3).forEach((m, i) => board.addArrow(ARROWS[i], m.uci.slice(0, 2), m.uci.slice(2, 4)))
-  const parts = [predictedMoves(predicted, elo, played, at), pastMoves(moves, turn, played, at)]
+  const parts = [predictedMoves(predicted, elo, played, at), pastMoves(moves, level, turn, played, at)]
   $("next").replaceChildren(...(history ? parts.reverse() : parts).flat())
 }
 
@@ -407,12 +438,20 @@ $("tabs").children[1].onclick = () => showOpenings().catch(fail)
 $("tabs").children[2].onclick = () => showPlayer().catch(fail)
 $("player").onchange = () => showPlayer($("player").value, color).catch(fail)
 ;[...$("who").querySelectorAll("button")].forEach((b, i) => b.onclick = () => showPlayer(scout, ["white", "black"][i]).catch(fail))
+$("level").append(...Object.keys(LEVELS).map(name => new Option(name)))
+$("level").onchange = () => {
+  level = $("level").value; rating = LEVELS[level]; drawn = ""
+  loadOpenings().then(() => { drawList(); return draw() }).catch(fail)
+}
 $("follow").onclick = () => { follow = true; ply = null; current = null; refresh() }
 
 const fail = error => { drawn = ""; $("status").textContent = `Could not load data: ${error.message}` }
 const refresh = async () => { if (!exploring) await loadGames().then(loadGame).catch(fail) }
 const loop = async () => { await refresh(); setTimeout(loop, 2000) }
 const wanted = new URLSearchParams(location.search)
+if (wanted.get("rating") in LEVELS) {
+  level = $("level").value = wanted.get("rating"); rating = LEVELS[level]; levelPinned = window !== parent
+}
 if (wanted.get("player") && wanted.get("player") !== "null") {
   if (window !== parent) {  // na kontrolnoj tabli igrača bira samo njen filter, jer od njega zavise i sve statistike
     pinned = wanted.get("player")

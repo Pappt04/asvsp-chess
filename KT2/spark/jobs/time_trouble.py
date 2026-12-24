@@ -1,0 +1,113 @@
+"""Kako igrač igra kada mu ponestaje vremena. Uzorak poteza na izvršiocima ocenjuju Stockfish (koliko je potez dobar) i
+Maia (da li bi ga ljudi tog rejtinga najčešće izabrali).
+
+spark-submit time_trouble.py [igrač ...]    navedeni igrači dobijaju veći uzorak; pokreće se posle players.py
+"""
+import sys
+
+from questions import save
+
+ENGINE = "/usr/games/stockfish"
+NODES = 15000            # oko 20 ms po poziciji: dovoljno za previde igrača, nedovoljno za analizu velemajstora
+SAMPLE, BIG_SAMPLE = 120, 800  # poteza po igraču, vrsti partije i preostalom vremenu
+MIN_MOVES = 30
+AFTER_PLY = 20           # prvih deset poteza je najčešće naučeno, pa ne govori o snalaženju
+CAP = 1000               # stotih delova pešaka; preko toga je partija odlučena
+BLUNDER = 200
+BALANCED = 300           # odlučene pozicije se preskaču: u njima ni loš potez skoro ne menja ocenu, a češće su pri kraju vremena
+
+TIME_LEFT = """CASE WHEN clock_before > 180 THEN 'More than 3 minutes' WHEN clock_before > 60 THEN '1 to 3 minutes'
+                    WHEN clock_before > 30 THEN '30 to 60 seconds' WHEN clock_before > 10 THEN '10 to 30 seconds'
+                    ELSE '10 seconds or less' END"""
+
+
+def judge(engine, board, move):
+    """(da li je to prvi izbor programa, gubitak u stotim delovima pešaka) za potez u datoj poziciji; None ako je odlučena."""
+    import chess.engine
+
+    limit, side = chess.engine.Limit(nodes=NODES), board.turn
+    value = lambda info: max(-CAP, min(CAP, info["score"].pov(side).score(mate_score=100000)))
+    before = engine.analyse(board, limit)
+    if abs(value(before)) > BALANCED:
+        return None
+    if before["pv"][0] == move:
+        return True, 0
+    board.push(move)
+    after = engine.analyse(board, limit)
+    board.pop()
+    return False, max(0, value(before) - value(after))
+
+
+def judge_games(rows):
+    """Redovi (player, time_class, elo, opponent_elo, moves, [(ply, time_left, seconds)]) -> po jedan red za svaki izabrani potez."""
+    import chess.engine
+    import predict
+
+    if predict.session is None:  # radni proces obrađuje više particija
+        predict.load(threads=1)
+    engine = chess.engine.SimpleEngine.popen_uci(ENGINE)
+    try:
+        engine.configure({"Threads": 1, "Hash": 16})
+        for row in rows:
+            chosen, board = {pick.ply: pick for pick in row.picks}, chess.Board()
+            for ply, san in enumerate(row.moves.split(), 1):
+                move = board.parse_san(san)
+                if ply in chosen:
+                    judged = judge(engine, board, move)
+                    if judged:
+                        typical = predict.predict(board, row.elo, row.opponent_elo)[0][0] == move
+                        yield row.player, row.time_class, chosen[ply].time_left, chosen[ply].seconds, *judged, typical
+                board.push(move)
+    finally:
+        engine.quit()
+
+
+def main(names):
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.builder.appName("time_trouble").getOrCreate()
+    read = lambda path: spark.read.format("delta").load(f"/lake/{path}")
+    spark.sparkContext.addPyFile("/board/predict.py")
+    read("curated/player_games").createOrReplaceTempView("mine")
+    for table in ("games", "moves", "player_games", "player_moves"):
+        read(f"transformed/{table}").createOrReplaceTempView(f"t_{table}")
+    big = ", ".join(f"'{name}'" for name in ["", *names])
+    games = spark.sql(f"""
+        WITH clocks AS (
+            SELECT DISTINCT game_id, ply, clock_seconds FROM (
+                SELECT game_id, ply, clock_seconds FROM t_moves UNION ALL SELECT game_id, ply, clock_seconds FROM t_player_moves)
+            WHERE game_id IN (SELECT game_id FROM mine)),
+        spent AS (
+            SELECT game_id, ply, clock_seconds, LAG(clock_seconds, 2) OVER (PARTITION BY game_id ORDER BY ply) AS clock_before
+            FROM clocks),
+        increments AS (
+            SELECT DISTINCT game_id, increment_seconds FROM (
+                SELECT game_id, increment_seconds FROM t_games UNION ALL SELECT game_id, increment_seconds FROM t_player_games)),
+        own AS (
+            SELECT player, time_class, game_id, moves, if(color = 'white', white_elo, black_elo) AS elo,
+                   if(color = 'white', black_elo, white_elo) AS opponent_elo, ply, {TIME_LEFT} AS time_left,
+                   greatest(clock_before + increment_seconds - clock_seconds, 0) AS seconds
+            FROM mine JOIN spent USING (game_id) JOIN increments USING (game_id)
+            WHERE (ply % 2 = 1) = (color = 'white') AND ply > {AFTER_PLY} AND clock_before IS NOT NULL
+              AND white_elo IS NOT NULL AND black_elo IS NOT NULL
+              AND time_class IN ('bullet', 'blitz', 'rapid')),
+        sampled AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY player, time_class, time_left ORDER BY xxhash64(game_id, ply)) AS place
+            FROM own)
+        SELECT player, time_class, elo, opponent_elo, moves, collect_list(struct(ply, time_left, seconds)) AS picks
+        FROM sampled WHERE place <= if(player IN ({big}), {BIG_SAMPLE}, {SAMPLE})
+        GROUP BY player, time_class, game_id, elo, opponent_elo, moves""")
+    judged = games.repartition(64).rdd.mapPartitions(judge_games)
+    spark.createDataFrame(
+        judged, "player string, time_class string, time_left string, seconds int, best boolean, loss int, typical boolean"
+    ).createOrReplaceTempView("judged")
+    save(spark, "player_time_trouble", f"""
+        SELECT player, time_class, time_left, count(*) AS moves, round(avg(seconds), 1) AS move_seconds,
+               round(100 * avg(int(best)), 1) AS best_pct, round(100 * avg(int(typical)), 1) AS typical_pct,
+               round(avg(loss) / 100, 2) AS pawns_lost,
+               round(100 * avg(int(loss >= {BLUNDER})), 1) AS blunder_pct
+        FROM judged GROUP BY 1, 2, 3 HAVING count(*) >= {MIN_MOVES}""")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

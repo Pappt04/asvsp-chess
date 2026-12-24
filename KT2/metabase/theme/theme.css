@@ -1,0 +1,101 @@
+/* Izgled kontrolnih tabli: neutralna, sportska statistika. Boje su promenljive samog Metabase-a, a delovi stranice se biraju po data-testid. */
+:root[data-mantine-color-scheme] {
+  --mb-color-button-filled-brand-default: #2f6f4f !important;
+  --mb-color-background_surface-brand-strong: #2f6f4f !important;
+  --mb-color-border-highlight: #2f6f4f !important;
+  --mb-color-switch-checked: #2f6f4f !important;
+  --mb-color-button_label-light-brand-default: #ffffff !important;
+  --mb-color-text-brand-hover: #245a3f !important;
+  --mb-default-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+  --mb-color-brand: #2f6f4f !important;
+  --mb-color-core-brand: #2f6f4f !important;
+  --mb-color-core-brand-hover: #245a3f !important;
+  --mb-color-text-brand-strong: #2f6f4f !important;
+  --mb-color-border-brand: #2f6f4f !important;
+  --mb-color-button-filled-brand: #2f6f4f !important;
+  --mb-color-button-filled-brand-hover: #245a3f !important;
+  --mb-color-focus: #2f6f4f !important;
+  --mb-color-input-focus: #2f6f4f !important;
+  --mb-color-core-filter: #5f5b54 !important;
+  --mb-color-core-filter-strong: #24221f !important;
+  --mb-color-core-metabase_brand: #2f6f4f !important;
+  --mb-color-saturated-blue: #2f6f4f !important;
+  --mb-color-core-blue-saturated: #2f6f4f !important;
+  --mb-color-button-filled-filter: #24221f !important;
+  --mb-color-button-filled-filter-hover: #3a3731 !important;
+  --mb-color-button-filled-filter-pressed: #3a3731 !important;
+  --mb-color-background-primary: #ffffff !important;
+  --mb-color-background_surface-primary: #ffffff !important;
+  --mb-color-background-secondary: #f4f3f0 !important;
+  --mb-color-bg-dashboard: #f4f3f0 !important;
+  --mb-color-bg-dashboard-card: #ffffff !important;
+  --mb-color-background_page-primary: #f4f3f0 !important;
+  --mb-color-background_page-secondary: #f4f3f0 !important;
+  --mb-color-text-primary: #24221f !important;
+  --mb-color-text-secondary: #6a665f !important;
+  --mb-color-border: #dcd9d2 !important;
+}
+:root[data-mantine-color-scheme="dark"] {
+  --mb-color-button_label-filled-brand-default: #171613 !important;
+  --mb-color-button-default-neutral-default: #211f1c !important;
+  --mb-color-button-default-neutral-hover: #2b2925 !important;
+  --mb-color-button-default-neutral-pressed: #2b2925 !important;
+  --mb-color-button-filled-brand-default: #86b89b !important;
+  --mb-color-background_surface-brand-strong: #86b89b !important;
+  --mb-color-border-highlight: #86b89b !important;
+  --mb-color-switch-checked: #86b89b !important;
+  --mb-color-button_label-light-brand-default: #171613 !important;
+  --mb-color-text-brand-hover: #a6cdb6 !important;
+  --mb-color-brand: #86b89b !important;
+  --mb-color-core-brand: #86b89b !important;
+  --mb-color-core-brand-hover: #a6cdb6 !important;
+  --mb-color-text-brand-strong: #86b89b !important;
+  --mb-color-border-brand: #86b89b !important;
+  --mb-color-button-filled-brand: #86b89b !important;
+  --mb-color-button-filled-brand-hover: #a6cdb6 !important;
+  --mb-color-focus: #86b89b !important;
+  --mb-color-input-focus: #86b89b !important;
+  --mb-color-core-filter: #a19c92 !important;
+  --mb-color-core-filter-strong: #dedad2 !important;
+  --mb-color-core-metabase_brand: #86b89b !important;
+  --mb-color-saturated-blue: #86b89b !important;
+  --mb-color-core-blue-saturated: #86b89b !important;
+  --mb-color-button-filled-filter: #dedad2 !important;
+  --mb-color-button-filled-filter-hover: #c9c4bb !important;
+  --mb-color-button-filled-filter-pressed: #c9c4bb !important;
+  --mb-color-background-primary: #211f1c !important;
+  --mb-color-background_surface-primary: #211f1c !important;
+  --mb-color-background-secondary: #171613 !important;
+  --mb-color-bg-dashboard: #171613 !important;
+  --mb-color-bg-dashboard-card: #211f1c !important;
+  --mb-color-background_page-primary: #171613 !important;
+  --mb-color-background_page-secondary: #171613 !important;
+  --mb-color-text-primary: #dedad2 !important;
+  --mb-color-text-secondary: #a19c92 !important;
+  --mb-color-border: #37342f !important;
+}
+
+/* Sistemski font */
+body, body * { font-family: var(--mb-default-font-family) !important; }
+[data-testid="table-root"], [data-testid="scalar-value"] { font-variant-numeric: tabular-nums; }
+
+/* Cards: 2 px corners, thin line, no shadow */
+[data-testid="dashcard"] { border-radius: 2px !important; box-shadow: none !important; border: 1px solid var(--mb-color-border) !important; }
+[data-testid="dashcard"]:has(h2) { border: none !important; background: transparent !important; }
+[data-testid="legend-caption-title"] { font-size: 14px !important; font-weight: 600 !important; }
+[data-testid="dashcard"] h2 { font-size: 16px !important; font-weight: 600 !important; margin: 0 !important; line-height: 1.3; }
+
+/* Headline numbers: left aligned, quiet label */
+[data-testid="scalar-container"] { align-items: flex-start !important; justify-content: center !important; text-align: left !important; padding: 10px 14px !important; }
+[data-testid="scalar-value"] { font-size: 24px !important; font-weight: 600 !important; }
+[data-testid="scalar-title"] { font-size: 12px !important; font-weight: 400 !important; color: var(--mb-color-text-secondary) !important; }
+
+/* Tables: normal weight, the first column medium, quiet header and footer, no pills */
+[data-testid="cell-data"] { font-weight: 400 !important; font-size: 13px !important; }
+[data-testid="table-root"] [role="row"] > :first-child [data-testid="cell-data"] { font-weight: 500 !important; }
+[data-testid="header-cell"] { background: none !important; border: 0 !important; border-radius: 0 !important; padding: 0 !important; font-size: 11px !important; font-weight: 500 !important; color: var(--mb-color-text-secondary) !important; }
+[data-testid="header-cell"] * { background: none !important; color: var(--mb-color-text-secondary) !important; font-size: 11px !important; }
+[data-testid="table-footer"], [data-testid="table-footer"] * { font-size: 11px !important; color: var(--mb-color-text-secondary) !important; font-weight: 400 !important; }
+
+/* Gornja traka: u tamnoj temi je Metabase boji plavo */
+[data-testid="app-bar"] > * { background: var(--mb-color-background-primary) !important; }

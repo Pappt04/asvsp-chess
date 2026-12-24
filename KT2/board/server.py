@@ -53,6 +53,7 @@ def play(pgn):
     return moves
 
 
+ALL = "All ratings"
 NAMES, LINES = {}, {}  # pozicija -> naziv, naziv -> najkraći redosled poteza
 
 
@@ -80,9 +81,15 @@ def game(id):
     }
 
 
-def openings():
+def band(elo):
+    """Rejting grupa, ista podela kao rating_band u spark/jobs/common.py."""
+    low = int(elo // 200 * 200)
+    return "Under 1200" if low < 1200 else "2200 and over" if low >= 2200 else f"{low}-{low + 199}"
+
+
+def openings(rating=ALL):
     rows = query("""SELECT family, opening, games, family_games, share_pct, white_wins, draws, black_wins
-                    FROM opening_variations ORDER BY family_games DESC, family, games DESC""")
+                    FROM opening_variations WHERE rating_band = %s ORDER BY family_games DESC, family, games DESC""", rating)
     return [{**row, "known": row["opening"] in LINES} for row in rows]
 
 
@@ -116,18 +123,23 @@ def show(what, player):
     return {"moves": moves, "color": "white" if len(moves) % 2 == 0 else "black"}  # na potezu je igrač
 
 
-def position(fen, elo, opponent_elo, scout="", color=""):
+def position(fen, elo, opponent_elo, scout="", color="", rating=""):
+    """Istorija je iz izabrane rejting grupe ili iz grupe ova dva igrača; ako je tamo pozicija retka, iz svih partija."""
     board = chess.Board(fen)
-    moves = query("""SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM next_moves
-                     WHERE position_key = %s ORDER BY games DESC, san""", key(fen))
+    elo, opponent_elo = float(elo), float(opponent_elo)
+    for level in (rating or band((elo + opponent_elo) / 2), ALL):
+        moves = query("""SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM next_moves
+                         WHERE position_key = %s AND rating_band = %s ORDER BY games DESC, san""", key(fen), level)
+        if moves:
+            break
     if scout:  # potezi iz partija jednog igrača, uz učestalost u celoj arhivi
         everyone = {move["san"]: move["share_pct"] for move in moves}
         moves = [{**move, "everyone_pct": everyone.get(move["san"], 0) if everyone else None} for move in query(
             """SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM player_next_moves
                WHERE player = %s AND color = %s AND position_key = %s ORDER BY games DESC, san""", scout, color, key(fen))]
     return {"moves": [{**move, **after(board, board.parse_san(move["san"]))} for move in moves],
-            "predicted": [{**after(board, move), "chance_pct": chance}
-                          for move, chance in predict.predict(board, float(elo), float(opponent_elo))]}
+            "level": level, "predicted": [{**after(board, move), "chance_pct": chance}
+                          for move, chance in predict.predict(board, elo, opponent_elo)]}
 
 
 ROUTES = {"/api/games": games, "/api/game": game, "/api/position": position,
