@@ -102,8 +102,8 @@ DASHBOARDS = {
                  for color in ("white", "black")) +
              " FROM q06_best_players LEFT JOIN (SELECT DISTINCT family, family_games FROM opening_variations) v USING (family) "
              "WHERE place = 1 GROUP BY family, family_games ORDER BY family_games DESC NULLS LAST, family",
-             {"card.description": "One row per opening, most played first. Only players with at least 10 games in that opening and color count, "
-              "a dash means nobody has that many."}, (0, 46, 24, 8)),
+             {"card.description": "One row per opening, most played first. The more games behind a score, the more it counts, so 90% in 100 games ranks "
+              "above 100% in 10. Players need at least 10 games in that opening and color, a dash means nobody has that many."}, (0, 46, 24, 8)),
             ("Who had the longest winning streaks? (question 7)", "table",
              "SELECT player AS \"Player\", wins AS \"Wins\", avg_elo AS \"Rating\", avg_opponent_elo AS \"Opponent rating\", "
              "first_win AS \"From\", last_win AS \"To\" FROM q07_win_streaks ORDER BY wins DESC LIMIT 50", {}, (0, 54, 24, 8)),

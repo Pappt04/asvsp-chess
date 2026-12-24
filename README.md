@@ -276,7 +276,7 @@ Analitičke window funkcije koristi **8 od 10 pitanja**. Kod **5** njih (⭐) wi
 | 3 ⭐ | Deset najigranijih porodica po godini i stabilnost rang liste | `DENSE_RANK`, pa `LAG` | Rang u godini, pa pomeraj ranga u odnosu na prethodnu godinu |
 | 4 | Prosečna dužina partije po ECO porodici, rezultatu i rejting grupi | ne | Obična agregacija |
 | 5 | Udeo remija kroz godine i zavisnost od razlike u rejtingu | `AVG OVER` | Klizni prosek kroz tri godine, po grupi razlike u rejtingu |
-| 6 | Igrači sa najboljim rezultatom belim i crnim po porodici otvaranja | `ROW_NUMBER` | Najboljih deset po porodici i boji |
+| 6 | Igrači sa najboljim rezultatom belim i crnim po porodici otvaranja | `ROW_NUMBER` | Najboljih deset po porodici i boji, po donjoj granici Vilsonovog intervala, pa mali broj partija ne daje prednost |
 | 7 ⭐ | Najduži nizovi uzastopnih pobeda | `ROW_NUMBER`, razlika dva niza | „Ostrva”: svaki niz pobeda dobija svoju oznaku, pa se meri dužina |
 | 8 ⭐ | Na kom polupotezu partije napuštaju poznatu teoriju? | `COUNT OVER`, pa `MAX OVER` | Broj partija sa istom pozicijom, pa poslednji polupotez iznad praga *N* |
 | 9 | Otvaranja u kojima slabiji igrač najčešće pobeđuje | ne | Uslovna agregacija |

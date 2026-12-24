@@ -75,13 +75,15 @@ QUESTIONS = {
             FROM games WHERE white_elo IS NOT NULL AND black_elo IS NOT NULL GROUP BY 1, 2)""",
 
     # 6. Najbolji igrači po porodici otvaranja i boji.
+    # Redosled po donjoj granici Vilsonovog intervala (95%), a ne po samom učinku: 90 od 100 vredi više nego 10 od 10.
     "q06_best_players": f"""
-        SELECT * FROM (
-            SELECT *, ROW_NUMBER() OVER (PARTITION BY family, color ORDER BY score_pct DESC, games DESC, avg_elo DESC, player)
-                      AS place
+        SELECT family, color, player, games, score_pct, avg_elo, place FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY family, color ORDER BY
+                          (p + 1.9208 / games - 1.96 * sqrt(p * (1 - p) / games + 0.9604 / (games * games))) / (1 + 3.8416 / games)
+                          DESC, avg_elo DESC, player) AS place
             FROM (
                 SELECT family, color, player, count(*) AS games, round(100 * avg(score), 1) AS score_pct,
-                       round(avg(elo)) AS avg_elo
+                       round(avg(elo)) AS avg_elo, CAST(avg(score) AS DOUBLE) AS p
                 FROM ({SIDES}) GROUP BY 1, 2, 3 HAVING count(*) >= 10))
         WHERE place <= 10""",
 
