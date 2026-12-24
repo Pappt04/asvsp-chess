@@ -389,7 +389,7 @@ docker compose down                      # gašenje, podaci ostaju
 
 **Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Coach: opening history“ i „Streamer: live tournament“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
 
-**Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Kada je poziciju dostiglo manje od 20 partija, prikazuje se koje figure igrač najčešće pomera na ovom turniru. Kartica *Openings* deli svako otvaranje na varijante, a do nje vodi i klik na otvaranje u tabli „Coach: opening history“.
+**Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Kada je poziciju dostiglo manje od 20 partija, prikazuje se koje figure igrač najčešće pomera na ovom turniru. Kartica *Openings* deli svako otvaranje na varijante, a klik na otvaranje u tabli „Coach: opening history“ prikazuje ga na tabli, bez izlaska iz Metabase-a.
 
 **Podešavanja** se navode ispred komande:
 

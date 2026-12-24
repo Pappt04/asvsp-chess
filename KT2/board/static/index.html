@@ -328,11 +328,11 @@ const fail = error => { drawn = ""; $("status").textContent = `Could not load da
 const refresh = async () => { if (!exploring) await loadGames().then(loadGame).catch(fail) }
 const loop = async () => { await refresh(); setTimeout(loop, 2000) }
 const wanted = new URLSearchParams(location.search)
-if (wanted.has("opening")) {
-  // veza sa kontrolne table: ?opening=Sicilian Defense
+if (wanted.get("opening") && wanted.get("opening") !== "null") {  // Metabase šalje null kada filter nije izabran
+  // filter na kontrolnoj tabli: ?opening=Sicilian Defense
   exploring = true
   showOpenings().then(() => { family = wanted.get("opening"); return openLine(family) }).catch(fail)
-} else if (wanted.get("view") === "openings") showOpenings().catch(fail)
+} else if (wanted.has("opening")) showOpenings().catch(fail)
 loop()
 </script>
 </html>

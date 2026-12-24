@@ -18,7 +18,7 @@ PLAYER = "[[AND player = {{player}}]]"  # filter po igraču na tabli; bez izbora
 BOARD_HOST = "localhost:8090"
 BOARD_HEIGHT = 13
 BOARDS = {
-    "Coach: opening history": (f"http://{BOARD_HOST}/?view=openings", 0),
+    "Coach: opening history": (f"http://{BOARD_HOST}/?opening={{{{opening}}}}", 0),
     "Streamer: live tournament": (f"http://{BOARD_HOST}/", 3),
 }
 
@@ -146,8 +146,11 @@ def main():
         dash = api("POST", "/dashboard", {"name": title}, session)["id"]
         parameter = {"id": "player", "name": "Player", "slug": "player", "type": "string/=", "sectionId": "string"}
         address, board_row = BOARDS[title]
+        opening = {"id": "opening", "name": "Opening", "slug": "opening", "type": "string/=", "sectionId": "string"}
+        explorer = "opening" in address
         cards = [{"id": -100, "card_id": None, "col": 0, "row": board_row, "size_x": 24, "size_y": BOARD_HEIGHT,
-                  "parameter_mappings": [], "visualization_settings": {
+                  "parameter_mappings": [{"parameter_id": "opening", "target": ["text-tag", "opening"]}] if explorer else [],
+                  "visualization_settings": {
                       "virtual_card": {"name": None, "display": "iframe", "visualization_settings": {},
                                        "dataset_query": {}, "archived": False}, "iframe": address}}]
         for i, (name, display, sql, settings, (col, row, w, h)) in enumerate(questions):
@@ -161,9 +164,11 @@ def main():
             if result.get("status") != "completed":
                 raise SystemExit(f"{name}: {result.get('error')}")
             print(f"  {name}: {result['row_count']} redova")
-            # Klik na otvaranje vodi na njegove varijante. Kod q09 je uz naziv i boja, pa tu nema veze.
+            # Klik na otvaranje postavlja filter, pa tabla pokaže njegove varijante. Kod q09 je uz naziv i boja, pa tu nema veze.
             opens = 'family AS "Opening"' in sql
-            link = {"type": "link", "linkType": "url", "linkTemplate": f"http://{BOARD_HOST}/?opening={{{{Opening}}}}"}
+            link = {"type": "crossfilter", "parameterMapping": {"opening": {
+                "id": "opening", "source": {"type": "column", "id": "Opening", "name": "Opening"},
+                "target": {"type": "parameter", "id": "opening"}}}}
             click = {"column_settings": {'["name","Opening"]': {"click_behavior": link}}} if display == "table" \
                 else {"click_behavior": link}
             cards.append({
@@ -172,9 +177,9 @@ def main():
                 "parameter_mappings": [{"parameter_id": "player", "card_id": card,
                                         "target": ["variable", ["template-tag", "player"]]}] if filtered else [],
             })
-        parameters = [parameter] if any(c["parameter_mappings"] for c in cards) else []
+        parameters = [opening] if explorer else [parameter]
         api("PUT", f"/dashboard/{dash}", {"dashcards": cards, "parameters": parameters, "width": "full"}, session)
-        print(f"{title}: http://localhost:3000/dashboard/{dash}" + ("#refresh=10" if parameters else ""))
+        print(f"{title}: http://localhost:3000/dashboard/{dash}" + ("" if explorer else "#refresh=10"))
     print(f"Prijava: {ADMIN['email']}, lozinka je METABASE_PASSWORD iz fajla .env")
 
 
