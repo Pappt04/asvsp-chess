@@ -30,10 +30,12 @@ def batch_processing():
         bash_command=[f"spark-submit /jobs/transform.py {month}" for month in MONTHS]
     )
     curated = BashOperator(task_id="curated", bash_command="spark-submit /jobs/curated.py")
-    questions = BashOperator.partial(task_id="questions", max_active_tis_per_dag=1, retries=1, outlets=[CURATED]).expand(
+    questions = BashOperator.partial(task_id="questions", max_active_tis_per_dag=1, retries=1).expand(
         bash_command=[f"spark-submit /jobs/questions.py {name}" for name in QUESTIONS]
     )
-    transform >> curated >> questions
+    # Događaj ide tek posle svih pitanja: analiza igrača čita next_moves, poslednju tabelu.
+    done = BashOperator(task_id="done", bash_command="true", outlets=[CURATED])
+    transform >> curated >> questions >> done
 
 
 batch_processing()

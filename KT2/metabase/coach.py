@@ -1,38 +1,69 @@
-"""Kontrolne table za trenera."""
-from charts import BROWN, DARK, GREEN, GREY, LIGHT, RED, chart, stacked
+"""Kontrolne table za trenera: jedan igrač (priprema časa) i istorija otvaranja (deset pitanja iz specifikacije)."""
+from charts import (BROWN, DARK, GREEN, GREY, LIGHT, NO_TITLES, PAGE, PERCENT, PERCENT_BAR, RED, WRAP, about, chart, columns, paint)
 
-TEXT = {"dashcard.background": False}  # tekst bez okvira
 PLAYERS = "SELECT player AS \"Player\", sum(games) AS \"Games\", round((sum(avg_elo * games) / sum(games))::numeric) AS \"Average rating\" FROM player_summary GROUP BY player ORDER BY 2 DESC, 1"
 # Vrsta partija koju igrač najviše igra: sat se ne može porediti između njih.
 FAVOURITE = "(SELECT time_class FROM player_summary WHERE player = {{player}} GROUP BY 1 ORDER BY sum(games) DESC LIMIT 1)"
+CONTROLS = "CASE time_class WHEN 'bullet' THEN 1 WHEN 'blitz' THEN 2 WHEN 'rapid' THEN 3 ELSE 4 END"
+CLOCK = "array_position(ARRAY['More than 3 minutes', '1 to 3 minutes', '30 to 60 seconds', '10 to 30 seconds', '10 seconds or less'], time_left)"
+SPEEDS = {"Bullet": DARK, "Blitz": GREEN, "Rapid": BROWN, "Classical": GREY}
+
+# Zaključci za čas, svaki iz jedne tabele. Redovi bez dovoljno partija izostaju.
+FINDINGS = f"""
+WITH families AS (
+    SELECT family, color, sum(games) AS games, sum(score_pct * games) / sum(games) AS score, sum(expected_pct * games) / sum(games) AS expected,
+           sum((score_pct - expected_pct) * games) / 100 AS points
+    FROM player_openings WHERE player = {{{{player}}}} GROUP BY family, color HAVING sum(games) >= 30),
+  worst AS (SELECT * FROM families WHERE points < -1 ORDER BY points LIMIT 1),
+  best AS (SELECT * FROM families WHERE points > 1 ORDER BY points DESC LIMIT 1),
+  fix AS (SELECT * FROM player_weak_spots WHERE player = {{{{player}}}} AND games >= 20 AND better_move <> san
+          AND better_pct >= coalesce(everyone_pct, 0) + 3 ORDER BY points_lost DESC LIMIT 1),
+  clock AS (
+    SELECT time_class, (array_agg(time_left ORDER BY {CLOCK} DESC))[1] AS short, (array_agg(blunder_pct ORDER BY {CLOCK} DESC))[1] AS short_pct,
+           (array_agg(time_left ORDER BY {CLOCK}))[1] AS long, (array_agg(blunder_pct ORDER BY {CLOCK}))[1] AS long_pct
+    FROM player_time_trouble WHERE player = {{{{player}}}} AND moves >= 100 GROUP BY time_class HAVING count(*) > 1),
+  slump AS (SELECT * FROM clock WHERE short_pct - long_pct >= 5 ORDER BY short_pct - long_pct DESC LIMIT 1),
+  speed AS (SELECT sum(move_seconds * games) / sum(games) AS own, sum(opponent_move_seconds * games) / sum(games) AS other
+            FROM player_summary WHERE player = {{{{player}}}} AND time_class = {FAVOURITE}),
+  form AS (
+    SELECT elo, month, first_value(elo) OVER w AS before, first_value(month) OVER w AS since, row_number() OVER (ORDER BY month DESC) AS n
+    FROM player_progress WHERE player = {{{{player}}}} AND time_class = {FAVOURITE}
+    WINDOW w AS (ORDER BY to_date(month, 'YYYY-MM') RANGE BETWEEN '1 year' PRECEDING AND CURRENT ROW)),
+  found(n, topic, finding) AS (
+    SELECT 1, 'Fix this move', 'After ' || line || ' stop playing ' || move || ': it scores ' || round(score_pct)::int || '% in ' || games || ' games. Try '
+        || better_move || ', which scores ' || round(better_pct)::int || '% for players rated ' || rating_band || '.' FROM fix
+    UNION ALL
+    SELECT 2, 'Weak opening', family || ' as ' || initcap(color) || ' scores ' || round(score::numeric)::int || '% in ' || games || ' games. The ratings predict '
+        || round(expected::numeric)::int || '%, so it cost about ' || round(-points)::int || ' points.' FROM worst
+    UNION ALL
+    SELECT 3, 'Short of time', 'In ' || time_class || ', blunders rise from ' || round(long_pct::numeric)::int || '% of moves (' || lower(long) || ' left) to '
+        || round(short_pct::numeric)::int || '% (' || lower(short) || ' left).' FROM slump
+    UNION ALL
+    SELECT 4, 'Keep playing', family || ' as ' || initcap(color) || ' scores ' || round(score::numeric)::int || '% in ' || games || ' games, '
+        || round((score - expected)::numeric)::int || ' percentage points above the prediction.' FROM best
+    UNION ALL
+    SELECT 5, 'Pace', 'Spends ' || round(own::numeric, 1) || ' seconds per move in ' || {FAVOURITE} || ', opponents ' || round(other::numeric, 1) || '.' FROM speed WHERE own IS NOT NULL
+    UNION ALL
+    SELECT 6, 'Form', initcap({FAVOURITE}) || ' rating ' || CASE WHEN elo > before THEN 'rose' WHEN elo < before THEN 'fell' ELSE 'stayed level' END || ' from ' || before || ' to ' || elo
+        || ' between ' || to_char(to_date(since, 'YYYY-MM'), 'FMMonth YYYY') || ' and ' || to_char(to_date(month, 'YYYY-MM'), 'FMMonth YYYY') || '.' FROM form WHERE n = 1 AND since <> month)
+SELECT topic AS "Topic", finding AS "What the games show" FROM found ORDER BY n"""
+
+FINDINGS_LOOK = {**columns(**{"What the games show": WRAP}), "table.column_widths": [110, 300],
+                 **about("Written from the player's own games. Blunder: a move that loses two pawns or more according to Stockfish, a chess engine.")}
 
 
-def paint(colors):
-    return {"series_settings": {name: {"color": color} for name, color in colors.items()}}
+def points_by_opening(color):
+    """Najviše izgubljenih i dobijenih poena u odnosu na očekivane, u dve serije da bi imale svoje boje."""
+    return f"""
+WITH f AS (SELECT family, sum(games) AS games, sum((score_pct - expected_pct) * games) / 100 AS points FROM player_openings
+           WHERE player = {{{{player}}}} AND color = '{color}' GROUP BY family HAVING sum(games) >= 15),
+  r AS (SELECT *, row_number() OVER (ORDER BY points) AS low, row_number() OVER (ORDER BY points DESC) AS high FROM f)
+SELECT family || ' (' || games || ')' AS "Opening (games)", round(least(points, 0)::numeric, 1) AS "Points lost", round(greatest(points, 0)::numeric, 1) AS "Points gained"
+FROM r WHERE low <= 6 OR high <= 6 ORDER BY points"""
 
 
-def percent(alias, suffix="%"):
-    return {"column_settings": {f'["name","{alias}"]': {"suffix": suffix}}}
-
-
-OPENINGS = """
-SELECT family AS "Opening", sum(games) AS "Games", round((sum(score_pct * games) / sum(games))::numeric, 1) AS "Score (%)",
-       round((sum(expected_pct * games) / sum(games))::numeric, 1) AS "Expected (%)",
-       round((sum((score_pct - expected_pct) * games) / 100)::numeric, 1) AS "Points vs expected"
-FROM player_openings WHERE player = {{{{player}}}} AND color = '{color}' GROUP BY family
-HAVING sum(games) >= 15 ORDER BY sum((score_pct - expected_pct) * games) ASC LIMIT 100"""
-
-# Vreme po preostalom satu: tabela player_time_trouble (Stockfish i Maia), redovi po kontroli i opadajućem vremenu.
-TIME_TROUBLE = """
-SELECT time_class AS "Time control", time_left AS "Time left", moves AS "Moves checked", round(move_seconds::numeric, 1) AS "Seconds per move",
-       round(best_pct)::int AS "Engine's move (%)", round(typical_pct)::int AS "Typical human move (%)",
-       round(pawns_lost::numeric, 2) AS "Pawns lost per move", round(blunder_pct::numeric, 1) AS "Blunders (%)"
-FROM player_time_trouble WHERE player = {{player}}
-ORDER BY CASE time_class WHEN 'rapid' THEN 1 WHEN 'blitz' THEN 2 ELSE 3 END,
-         CASE time_left WHEN 'More than 3 minutes' THEN 1 WHEN '1 to 3 minutes' THEN 2 WHEN '30 to 60 seconds' THEN 3
-                        WHEN '10 to 30 seconds' THEN 4 ELSE 5 END"""
-
-OPENING_DECIMALS = {"column_settings": {f'["name","{c}"]': {"decimals": 1} for c in ("Score (%)", "Expected (%)", "Points vs expected")}}
+POINTS = {**chart("Opening (games)", "Points lost", "Points gained"), "stackable.stack_type": "stacked", **paint({"Points lost": BROWN, "Points gained": GREEN}), **NO_TITLES,
+          **about("Points against what the ratings predict: a win is 1 point, a draw is half. Openings with at least 15 games.")}
 
 # Otvaranja koja u nekom rejting opsegu mogu da uđu u prvih šest (upit nad q02_popularity_trend, 13 otvaranja).
 POPULARITY = {"Sicilian Defense": DARK, "Queen's Pawn Game": GREEN, "Caro-Kann Defense": BROWN, "English Opening": "#7a9cb8",
@@ -40,161 +71,164 @@ POPULARITY = {"Sicilian Defense": DARK, "Queen's Pawn Game": GREEN, "Caro-Kann D
               "Nimzo-Larsen Attack": "#5b9a7b", "Queen's Gambit Declined": "#7d6f9e", "Scandinavian Defense": RED,
               "Benoni Defense": "#4f6d5a", "Hungarian Opening": "#b8b06a"}
 
-# Predlog iz player_weak_spots: bolji poznat potez, ako ga ima (bar 3 poena bolji), inače kako isti potez prolazi drugima.
-BETTER = "coalesce(better_move <> san AND better_pct >= coalesce(everyone_pct, 0) + 3, false)"
-SUGGESTION = f"""CASE WHEN {BETTER} THEN 'Try ' || better_move || ': players rated ' || rating_band || ' score ' || round(better_pct)::int || '% with it'
-       || coalesce(', ' || round(everyone_pct)::int || '% with this move', '')
-  WHEN everyone_pct IS NOT NULL THEN 'Keep it: players rated ' || rating_band || ' score ' || round(everyone_pct)::int || '% with it, so study what follows'
-  ELSE 'Not enough other games to compare' END AS "Suggestion" """
+POPULARITY_TREND = ("SELECT year::text AS \"Year\", family AS \"Opening\", share_pct AS \"Share (%)\" FROM q02_popularity_trend WHERE rating_band = {{rating}} AND family IN ("
+                    "SELECT family FROM q02_popularity_trend WHERE rating_band = {{rating}} GROUP BY family HAVING count(*) = (SELECT count(DISTINCT year) FROM q02_popularity_trend) ORDER BY max(share_pct) - min(share_pct) DESC LIMIT 6) "
+                    "ORDER BY year")
+POPULARITY_LOOK = {**chart("Year", "Share (%)", series="Opening"), "graph.y_axis.title_text": "Share of games (%)", "graph.x_axis.title_text": " ", **paint(POPULARITY),
+                   **about("The six openings whose share of games changed the most. Openings that Lichess renamed are left out.", 2)}
 
 # Ista podela kao rating_band u spark/jobs/common.py; prva vrednost obuhvata sve partije.
 LEVELS = ["All ratings", "Under 1200", "1200-1399", "1400-1599", "1600-1799", "1800-1999", "2000-2199", "2200 and over"]
 LEVEL = "1600-1799"  # početni izbor: grupa igrača Papp04
+LATEST = "(SELECT max(year) FROM q03_top_openings)"
+
+RESULTS = {**chart("Opening", "White wins", "Draw", "Black wins"), "stackable.stack_type": "stacked", **paint({"White wins": LIGHT, "Draw": GREY, "Black wins": DARK}), **NO_TITLES,
+           "graph.y_axis.auto_range": False, "graph.y_axis.min": 0, "graph.y_axis.max": 100,
+           **columns(**{c: PERCENT for c in ("White wins", "Draw", "Black wins")}), **about("How the games ended, sorted by points for that color. Openings with at least 200 games. Click a bar to choose the opening, then see it in the Explore tab.", 1)}
+
+MOST_PLAYED = ("SELECT position AS \"Rank\", family AS \"Opening\", games AS \"Games\", "
+               "CASE WHEN previous_position IS NULL THEN 'new' WHEN places_gained > 0 THEN 'up ' || places_gained WHEN places_gained < 0 THEN 'down ' || -places_gained ELSE 'same' END AS \"Since last year\" "
+               f"FROM q03_top_openings WHERE rating_band = {{{{rating}}}} AND year = {LATEST} ORDER BY position")
 
 DASHBOARDS = {
+    "Coach: player analysis": {
+        "filters": {"player": "Player"},
+        "tabs": {
+            "Lesson plan": [
+                ("Board", "page", "?view=player&player={{player}}", {}, PAGE),
+                ("Rating", "scalar",
+                 f"SELECT elo AS \"Rating\" FROM player_progress WHERE player = {{{{player}}}} AND time_class = {FAVOURITE} ORDER BY month DESC LIMIT 1",
+                 about("Latest rating in the time control the player uses most."), (16, 0, 4, 2)),
+                ("Games analysed", "scalar", "SELECT sum(games) AS \"Games\" FROM player_summary WHERE player = {{player}}",
+                 about("All colors and time controls."), (20, 0, 4, 2)),
+                ("Score", "scalar", "SELECT round((sum(score_pct * games) / sum(games))::numeric) AS \"Score\" FROM player_summary WHERE player = {{player}}",
+                 {**columns(Score=PERCENT), **about("Points per game as a percent. A win is 1, a draw is half, a loss is 0.")}, (16, 2, 4, 2)),
+                ("Score the ratings predict", "scalar",
+                 "SELECT round((sum(expected_pct * games) / sum(games))::numeric) AS \"Expected\" FROM player_summary WHERE player = {{player}}",
+                 {**columns(Expected=PERCENT), **about("Expected score from both players' ratings. About 50% between equal players.")}, (20, 2, 4, 2)),
+                ("What to work on", "table", FINDINGS,
+                 FINDINGS_LOOK, (16, 4, 8, 6)),
+            ],
+            "Openings": [
+                ("As White: points against the rating prediction", "row", points_by_opening("white"), POINTS, (0, 0, 12, 10)),
+                ("As Black: points against the rating prediction", "row", points_by_opening("black"), POINTS, (12, 0, 12, 10)),
+                ("Moves that cost the most points", "table",
+                 "SELECT family AS \"Opening\", initcap(color) AS \"Color\", CASE line WHEN '' THEN 'Starting position' ELSE line END AS \"Position\", move AS \"Move played\", games AS \"Games\", "
+                 "score_pct AS \"Score\", expected_pct AS \"Expected\", coalesce(round(everyone_pct)::int || '%', '-') AS \"Peers with this move\", "
+                 "CASE WHEN better_move <> san AND better_pct >= coalesce(everyone_pct, 0) + 3 THEN better_move || ', ' || round(better_pct)::int || '%' ELSE '-' END AS \"Better move for peers\" "
+                 "FROM player_weak_spots WHERE player = {{player}} AND games >= 10 ORDER BY points_lost DESC LIMIT 15",
+                 {**columns(Score=PERCENT, Expected=PERCENT),
+                  **about("Moves repeated in at least 10 games that score below the prediction. Peers are players in the same rating range. "
+                          "A dash under Better move means that peers have no clearly better choice, so study what follows the move. The rows with a better move are on the board in the Lesson plan tab.")}, (0, 10, 24, 9)),
+            ],
+            "Clock": [
+                ("Blunders by time left on the clock", "line",
+                 f"SELECT time_left AS \"Time left\", initcap(time_class) AS \"Time control\", blunder_pct AS \"Blunders (%)\" FROM player_time_trouble WHERE player = {{{{player}}}} ORDER BY {CLOCK}, {CONTROLS}",
+                 {**chart("Time left", "Blunders (%)", series="Time control"), **paint(SPEEDS), "graph.x_axis.title_text": " ", "graph.y_axis.title_text": "Moves that are blunders (%)", "graph.show_values": True,
+                  **about("Blunder: a move that loses two pawns or more. Sample of moves after move 10 from positions where neither side is more than three pawns ahead.")}, (0, 0, 24, 9)),
+                ("Move quality in detail", "table",
+                 "SELECT initcap(time_class) AS \"Time control\", time_left AS \"Time left\", moves AS \"Moves checked\", move_seconds AS \"Seconds per move\", blunder_pct AS \"Blunders\", "
+                 "pawns_lost AS \"Pawns lost per move\", best_pct AS \"Found the best move\", typical_pct AS \"Played the typical human move\" "
+                 f"FROM player_time_trouble WHERE player = {{{{player}}}} ORDER BY {CONTROLS}, {CLOCK}",
+                 {**columns(**{"Blunders": {**PERCENT_BAR, "decimals": 1}, "Found the best move": PERCENT, "Played the typical human move": PERCENT,
+                               "Seconds per move": {"decimals": 1}, "Pawns lost per move": {"decimals": 2}}),
+                  **about("Best move: the first choice of Stockfish, a chess engine. Typical human move: the first choice of Maia-3, a model trained on human games, at the player's rating.")}, (0, 9, 24, 7)),
+                ("Seconds per move", "bar",
+                 "SELECT initcap(time_class) AS \"Time control\", round((sum(move_seconds * games) / sum(games))::numeric, 1) AS \"This player\", "
+                 "round((sum(opponent_move_seconds * games) / sum(games))::numeric, 1) AS \"Opponents\" FROM player_summary "
+                 f"WHERE player = {{{{player}}}} AND time_class IN ('bullet', 'blitz', 'rapid') GROUP BY time_class ORDER BY {CONTROLS}",
+                 {**chart("Time control", "This player", "Opponents"), **paint({"This player": GREEN, "Opponents": GREY}), "graph.show_values": True, **NO_TITLES,
+                  **about("Average time spent on one move.")}, (0, 16, 12, 8)),
+                ("Clock left during the game", "line",
+                 "SELECT move_number AS \"Move\", CASE outcome WHEN 'won' THEN 'Won games' ELSE 'Lost games' END AS \"Result\", clock_pct AS \"Clock left (%)\" "
+                 f"FROM player_clock WHERE player = {{{{player}}}} AND time_class = {FAVOURITE} AND move_number <= 60 ORDER BY 1",
+                 {**chart("Move", "Clock left (%)", series="Result"), **paint({"Won games": GREEN, "Lost games": BROWN}), "graph.y_axis.title_text": "Starting clock left (%)",
+                  **about("Most played time control, average over games, up to move 60.")}, (12, 16, 12, 8)),
+            ],
+            "Progress": [
+                ("Rating by month", "line",
+                 "SELECT to_date(month, 'YYYY-MM') AS \"Month\", initcap(time_class) AS \"Time control\", elo AS \"Rating\" FROM player_progress WHERE player = {{player}} ORDER BY 1",
+                 {**chart("Month", "Rating", series="Time control"), "graph.y_axis.auto_range": True, "graph.y_axis.unpin_from_zero": True, **paint(SPEEDS), "graph.x_axis.title_text": " ",
+                  **about("The last rating of each month with games.")}, (0, 0, 24, 9)),
+                ("Results by time control and color", "table",
+                 "SELECT initcap(time_class) AS \"Time control\", initcap(color) AS \"Color\", games AS \"Games\", round(games * win_pct / 100)::int AS \"Won\", "
+                 "round(games * draw_pct / 100)::int AS \"Drawn\", round(games * loss_pct / 100)::int AS \"Lost\", score_pct AS \"Score\", expected_pct AS \"Expected\" "
+                 "FROM player_summary WHERE player = {{player}} ORDER BY games DESC",
+                 {**columns(Score=PERCENT, Expected=PERCENT), **about("Expected is the score the ratings predict.")}, (0, 9, 12, 7)),
+                ("How wins and losses end", "bar",
+                 "SELECT CASE outcome WHEN 'won' THEN 'Won' ELSE 'Lost' END AS \"Result\", "
+                 "CASE ending WHEN 'checkmate' THEN 'Checkmate' WHEN 'resignation' THEN 'Resignation' WHEN 'time' THEN 'Time out' ELSE 'Other' END AS \"How it ended\", round(100.0 * games / sum(games) OVER (PARTITION BY outcome), 1) AS \"Games (%)\" "
+                 "FROM player_endings WHERE player = {{player}} AND outcome <> 'drawn' ORDER BY outcome DESC, 2",
+                 {**chart("Result", "Games (%)", series="How it ended"), "stackable.stack_type": "stacked", "graph.show_values": True, "graph.show_stack_values": "series", "graph.y_axis.auto_range": False, "graph.y_axis.max": 100, "graph.x_axis.title_text": " ",
+                  **paint({"Checkmate": GREEN, "Resignation": "#8fbfa6", "Time out": BROWN, "Other": LIGHT})}, (12, 9, 12, 7)),
+                ("Choose another player", "table", PLAYERS, about("Click a name to analyse that player."), (0, 16, 24, 8)),
+            ],
+        },
+    },
     "Coach: opening history": {
         "filters": {"rating": "Rating", "opening": "Opening"},
-        "board": ("?opening={{opening}}&rating={{rating}}", 0, 13),
-        "cards": [
-            ("Results by opening", "row",
-             "SELECT family AS \"Opening\", white_pct AS \"White wins\", draw_pct AS \"Draw\", black_pct AS \"Black wins\" FROM q01_results_by_opening "
-             "WHERE rating_band = {{rating}} ORDER BY white_rank LIMIT 15",
-             {**chart("Opening", "White wins", "Draw", "Black wins"), "stackable.stack_type": "stacked", **paint({"White wins": LIGHT, "Draw": GREY, "Black wins": DARK}),
-              "graph.y_axis.auto_range": False, "graph.y_axis.min": 0, "graph.y_axis.max": 100, "graph.y_axis.title_text": " ", "graph.x_axis.title_text": " ", "graph.y_axis.decimals": 0, "graph.x_axis.decimals": 0, "column_settings": {f'["name","{c}"]': {"decimals": 0, "suffix": "%"} for c in ("White wins", "Draw", "Black wins")},
-              "card.description": "Assignment question 1. Which openings score best for White? Each bar shows how the games ended, sorted by White's win rate."},
-             (0, 0, 24, 9)),
-            ("Popularity by year", "line",
-             "SELECT year::text AS \"Year\", family AS \"Opening\", share_pct AS \"Share (%)\" FROM q02_popularity_trend WHERE rating_band = {{rating}} AND family IN ("
-             "SELECT family FROM q02_popularity_trend WHERE rating_band = {{rating}} GROUP BY family HAVING count(*) = (SELECT count(DISTINCT year) FROM q02_popularity_trend) ORDER BY max(share_pct) - min(share_pct) DESC LIMIT 6) "
-             "ORDER BY year", {**chart("Year", "Share (%)", series="Opening"), "graph.y_axis.title_text": "Share of games (%)",
-              **paint(POPULARITY),
-              "card.description": "Assignment question 2. The six openings whose share of games changed the most. Openings that Lichess renamed are left out."},
-             (0, 9, 15, 8)),
-            ("Most played, latest year", "table",
-             "SELECT position AS \"Rank\", family AS \"Opening\", games AS \"Games\", previous_position AS \"Rank last year\", "
-             "places_gained AS \"Places gained\" FROM q03_top_openings WHERE rating_band = {{rating}} AND year = (SELECT max(year) FROM q03_top_openings) "
-             "ORDER BY position", {"card.description": "Assignment question 3. The ten most played openings. Click an opening to see it on the board."}, (15, 9, 9, 8)),
-            ("Game length by opening", "row",
-             "SELECT family AS \"Opening\", round((sum(avg_moves * games) / sum(games))::numeric, 1) AS \"Moves\" FROM q04_game_length "
-             "WHERE rating_band = {{rating}} GROUP BY family ORDER BY sum(games) DESC LIMIT 12",
-             {**chart("Opening", "Moves"), **paint({"Moves": GREEN}), "graph.y_axis.title_text": " ", "graph.x_axis.title_text": " ", "card.description": "Assignment question 4. Average number of moves per game."},
-             (0, 17, 12, 8)),
-            ("Theory depth by opening", "row",
-             "SELECT family AS \"Opening\", round((avg_theory_ply / 2)::numeric, 1) AS \"Moves in known theory\" FROM q08_theory_exit "
-             "WHERE rating_band = {{rating}} ORDER BY avg_theory_ply DESC LIMIT 12",
-             {**chart("Opening", "Moves in known theory"), **paint({"Moves in known theory": GREEN}),
-              "graph.y_axis.title_text": " ", "graph.x_axis.title_text": " ", "card.description": "Assignment question 8. Average number of moves before the players leave the known book moves."}, (12, 17, 12, 8)),
-            ("Draw rate by rating gap", "line",
-             "SELECT year::text AS \"Year\", elo_gap AS \"Rating gap\", draw_pct_3y AS \"Draws (%)\" FROM q05_draws WHERE rating_band = {{rating}} ORDER BY year, split_part(replace(elo_gap, '+', '-'), '-', 1)::int",
-             {**chart("Year", "Draws (%)", series="Rating gap"), **paint({"0-49": GREEN, "50-99": "#8fbfa6", "100-199": GREY, "200+": BROWN}),
-              "card.description": "Assignment question 5. Share of games drawn, averaged over 3 years, by the rating gap between the players."},
-             (0, 25, 12, 8)),
-            ("Upsets by opening", "row",
-             "SELECT family || ' (as ' || initcap(underdog_color) || ')' AS \"Opening and color\", "
-             "upset_pct AS \"Win rate (%)\" FROM q09_upsets WHERE rating_band = {{rating}} ORDER BY upset_pct DESC LIMIT 12",
-             {**chart("Opening and color", "Win rate (%)"), **paint({"Win rate (%)": GREEN}),
-              "graph.y_axis.title_text": " ", "graph.x_axis.title_text": " ", "card.description": "Assignment question 9. Share of games won by the lower-rated player, by opening and the color they played."}, (12, 25, 12, 8)),
-            ("Win rate by time left on the clock, blitz", "line",
-             "SELECT CASE WHEN clock_decile = 10 THEN round(low)::int || '% or more' "
-             "ELSE round(low)::int || '-' || round(high)::int || '%' END AS \"Time left on the clock (% of the start)\", "
-             "material AS \"Material\", win_pct AS \"Win rate (%)\" FROM "
-             "(SELECT *, min(clock_pct_from) OVER (PARTITION BY clock_decile) AS low, max(clock_pct_to) OVER (PARTITION BY clock_decile) AS high "
-             "FROM q10_clock_and_material WHERE rating_band = {{rating}} AND time_class = 'blitz') t "
-             "ORDER BY clock_decile, array_position(ARRAY['+3 or more', '+1 to +2', 'even', '-1 to -2', '-3 or less'], material)",
-             {**chart("Time left on the clock (% of the start)", "Win rate (%)", series="Material"),
-              **paint({"+3 or more": GREEN, "+1 to +2": "#8fbfa6", "even": GREY, "-1 to -2": "#dba08f", "-3 or less": RED}),
-              "card.description": "Assignment question 10. Blitz games only. Each line is a material balance in pawns, +3 or more means at least a piece up."}, (0, 33, 24, 8)),
-            ("Best scores by opening", "table",
-             "SELECT family AS \"Opening\", " + ", ".join(
-                 f"coalesce(max(player) FILTER (WHERE color = '{color}'), '-') AS \"Best player with {color.title()}\", "
-                 f"coalesce(max(round(score_pct)::int || '% in ' || games || ' games') FILTER (WHERE color = '{color}'), '-') AS \"Score with {color.title()}\""
-                 for color in ("white", "black")) +
-             " FROM q06_best_players LEFT JOIN (SELECT DISTINCT family, family_games FROM opening_variations WHERE rating_band = {{rating}}) v USING (family) "
-             "WHERE rating_band = {{rating}} AND place = 1 GROUP BY family, family_games ORDER BY family_games DESC NULLS LAST, family",
-             {"card.description": "Assignment question 6. One row per opening, most played first. Players need at least 10 games in that opening and color, "
-              "a dash means nobody has that many."}, (0, 41, 24, 8)),
-            ("Longest winning streaks", "table",
-             "SELECT player AS \"Player\", wins AS \"Wins\", avg_elo AS \"Rating\", avg_opponent_elo AS \"Opponent rating\", "
-             "first_win AS \"From\", last_win AS \"To\" FROM q07_win_streaks WHERE rating_band = {{rating}} ORDER BY wins DESC LIMIT 50",
-             {"card.description": "Assignment question 7. Longest runs of consecutive wins."}, (0, 49, 24, 8)),
-        ],
-    },
-    "Coach: player analysis": {
-        "filters": {"player": "Player", "show": "Show on board"},
-        "board": ("?player={{player}}&show={{show}}", 2, 13),
-        "cards": [
-            ("Games", "scalar", "SELECT sum(games) AS \"Games\" FROM player_summary WHERE player = {{player}}",
-             {"card.description": "Games in the database, all colors and time controls."}, (0, 0, 4, 2)),
-            ("Score", "scalar",
-             "SELECT round((sum(score_pct * games) / sum(games))::numeric) AS \"Score\" FROM player_summary WHERE player = {{player}}",
-             {"card.description": "Points per game as a percent. A win is 1, a draw is half, a loss is 0.", **percent("Score")}, (4, 0, 5, 2)),
-            ("Expected score", "scalar",
-             "SELECT round((sum(expected_pct * games) / sum(games))::numeric) AS \"Expected\" FROM player_summary WHERE player = {{player}}",
-             {"card.description": "The score the two ratings predict. About 50% between equal players. Below this, the player loses more than the rating suggests.",
-              **percent("Expected")}, (9, 0, 5, 2)),
-            ("Rating", "scalar",
-             f"SELECT elo AS \"Rating\" FROM player_progress WHERE player = {{{{player}}}} AND time_class = {FAVOURITE} ORDER BY month DESC LIMIT 1",
-             {"card.description": "Latest rating in the most played time control."}, (14, 0, 5, 2)),
-            ("Seconds per move", "scalar",
-             f"SELECT round((sum(move_seconds * games) / sum(games))::numeric, 1) AS \"Seconds\" FROM player_summary "
-             f"WHERE player = {{{{player}}}} AND time_class = {FAVOURITE}",
-             {"card.description": "Average time the player spends on one move, in the most played time control.", **percent("Seconds", " s")}, (19, 0, 5, 2)),
-            ("Moves that lose the most points", "table",
-             "SELECT family AS \"Opening\", line AS \"Position\", move AS \"Move played\", games AS \"Games\", "
-             "wins || '-' || draws || '-' || losses AS \"Won-drawn-lost\", "
-             "round(score_pct)::int || '% vs ' || round(expected_pct)::int || '% expected' AS \"Score vs expected\", "
-             + SUGGESTION + " FROM player_weak_spots WHERE player = {{player}} AND games >= 10 " + f"ORDER BY {BETTER} DESC, points_lost DESC LIMIT 12",
-             {"card.description": "Moves the player repeats in the same position and that score below expected. Only positions with at least 10 games. "
-              "Rows with a better common move come first, then the rest, each group by points lost. Click a position to see it on the board."},
-             (0, 2, 24, 9)),
-            ("Play by time left on the clock", "table", TIME_TROUBLE,
-             {"card.description": "A sample of moves after move 10, from positions where neither side is more than three pawns ahead. Engine's move: how often the player found the best move of Stockfish, a chess engine. "
-              "Typical human move: how often the player chose the move Maia, a model of human play, expects at that rating. Pawns lost: how much worse the move was than the best one. "
-              "Blunder: a move that loses two pawns or more.", "column_settings": {'["name","Blunders (%)"]': {"decimals": 1}}}, (0, 11, 24, 11)),
-            ("Openings as White", "table", OPENINGS.format(color="white"),
-             {"card.description": "Sorted by points lost against expected. A point is a win, or half a point for a draw. Only openings with at least 15 games.",
-              **OPENING_DECIMALS},
-             (0, 22, 12, 10)),
-            ("Openings as Black", "table", OPENINGS.format(color="black"),
-             {"card.description": "Sorted by points lost against expected. A point is a win, or half a point for a draw. Only openings with at least 15 games.",
-              **OPENING_DECIMALS},
-             (12, 22, 12, 10)),
-            ("Results by time control and color", "table",
-             "SELECT time_class AS \"Time control\", initcap(color) AS \"Color\", games AS \"Games\", "
-             "round(games * win_pct / 100)::int || '-' || round(games * draw_pct / 100)::int || '-' || round(games * loss_pct / 100)::int AS \"Won-drawn-lost\", "
-             "round(score_pct)::int AS \"Score (%)\", round(expected_pct)::int AS \"Expected (%)\" "
-             "FROM player_summary WHERE player = {{player}} ORDER BY games DESC",
-             {"card.description": "Won-drawn-lost is the number of games. Score and expected are percents."}, (0, 32, 12, 7)),
-            ("Seconds per move: player and opponents", "bar",
-             "SELECT time_class AS \"Time control\", round((sum(move_seconds * games) / sum(games))::numeric, 1) AS \"This player\", "
-             "round((sum(opponent_move_seconds * games) / sum(games))::numeric, 1) AS \"Opponents\" FROM player_summary "
-             "WHERE player = {{player}} AND time_class IN ('bullet', 'blitz', 'rapid') GROUP BY time_class "
-             "ORDER BY CASE time_class WHEN 'bullet' THEN 1 WHEN 'blitz' THEN 2 ELSE 3 END",
-             {**chart("Time control", "This player", "Opponents"), **paint({"This player": GREEN, "Opponents": BROWN}), "graph.show_values": True,
-              "graph.y_axis.title_text": "Seconds per move", "card.description": "Shorter bars mean faster moves."}, (12, 32, 12, 7)),
-            ("Rating by month", "line",
-             "SELECT to_date(month, 'YYYY-MM') AS \"Month\", time_class AS \"Time control\", elo AS \"Rating\" FROM player_progress "
-             "WHERE player = {{player}} ORDER BY 1",
-             {**chart("Month", "Rating", series="Time control"), "graph.y_axis.unpin_from_zero": True,
-              **paint({"bullet": DARK, "blitz": GREEN, "rapid": BROWN, "classical": GREY})}, (0, 39, 12, 8)),
-            ("Clock time left during the game", "line",
-             "SELECT move_number AS \"Move\", CASE outcome WHEN 'won' THEN 'Won' ELSE 'Lost' END AS \"Result\", clock_pct AS \"Clock left (%)\" "
-             f"FROM player_clock WHERE player = {{{{player}}}} AND time_class = {FAVOURITE} AND move_number <= 60 ORDER BY 1",
-             {**chart("Move", "Clock left (%)", series="Result"), **paint({"Won": GREEN, "Lost": DARK}),
-              "card.description": "Most played time control. Share of the starting clock still left at each move, averaged over games. Up to move 60."}, (12, 39, 12, 8)),
-            ("How games end", "bar",
-             "SELECT CASE outcome WHEN 'won' THEN 'Won' WHEN 'drawn' THEN 'Drawn' ELSE 'Lost' END AS \"Result\", "
-             "CASE ending WHEN 'checkmate' THEN 'Checkmate' WHEN 'resignation' THEN 'Resignation' WHEN 'time' THEN 'Time out' "
-             "WHEN 'draw' THEN 'Draw' ELSE 'Other' END AS \"How it ended\", games AS \"Games\" "
-             "FROM player_endings WHERE player = {{player}} ORDER BY 1, 2",
-             {**chart("Result", "Games", series="How it ended"), "stackable.stack_type": "stacked",
-              **paint({"Checkmate": GREEN, "Resignation": "#8fbfa6", "Time out": BROWN, "Draw": GREY, "Other": LIGHT})}, (0, 47, 24, 7)),
-            ("Recent games", "table",
-             "SELECT game_id AS \"Game\", played_at::date AS \"Date\", CASE color WHEN 'white' THEN black ELSE white END AS \"Opponent\", "
-             "color AS \"Color\", CASE score WHEN 1 THEN 'won' WHEN 0 THEN 'lost' ELSE 'drawn' END AS \"Result\", "
-             "opening AS \"Played opening\", time_class AS \"Time control\" FROM player_games WHERE player = {{player}} "
-             "ORDER BY played_at DESC LIMIT 1000", {"card.description": "Click a game to see it on the board."}, (0, 54, 24, 10)),
-            ("Players", "table", PLAYERS, {}, (0, 64, 24, 8)),
-        ],
+        "tabs": {
+            "Explore": [
+                ("Board", "page", "?view=openings&opening={{opening}}&rating={{rating}}", {}, PAGE),
+                ("Games in this rating range", "scalar",
+                 "SELECT max(position_games) AS \"Games\" FROM next_moves WHERE rating_band = {{rating}} AND position_key = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -'",
+                 about("Archive games whose two players average this rating. January of each year from 2018 to 2026."), (16, 0, 8, 2)),
+                ("Most played this year", "table",
+                 MOST_PLAYED,
+                 about("Click an opening to see it on the board. The latest year in the archive.", 3), (16, 2, 8, 8)),
+                ("Popularity by year", "line",
+                 POPULARITY_TREND, POPULARITY_LOOK, (0, 10, 24, 8)),
+            ],
+            "What scores": [
+                ("Best results for White", "row",
+                 "SELECT family AS \"Opening\", white_pct AS \"White wins\", draw_pct AS \"Draw\", black_pct AS \"Black wins\" FROM q01_results_by_opening WHERE rating_band = {{rating}} ORDER BY white_rank LIMIT 10",
+                 RESULTS, (0, 0, 12, 10)),
+                ("Best results for Black", "row",
+                 "SELECT family AS \"Opening\", white_pct AS \"White wins\", draw_pct AS \"Draw\", black_pct AS \"Black wins\" FROM q01_results_by_opening WHERE rating_band = {{rating}} ORDER BY white_rank DESC LIMIT 10",
+                 RESULTS, (12, 0, 12, 10)),
+                ("Where the lower-rated player wins most", "row",
+                 "SELECT family || ' as ' || initcap(underdog_color) AS \"Opening and color\", upset_pct AS \"Lower-rated player wins\" FROM q09_upsets WHERE rating_band = {{rating}} ORDER BY upset_pct DESC LIMIT 12",
+                 {**chart("Opening and color", "Lower-rated player wins"), **paint({"Lower-rated player wins": GREEN}), **NO_TITLES, "graph.show_values": True, **columns(**{"Lower-rated player wins": PERCENT}),
+                  **about("Share of games won by the lower-rated player, by opening and the color they played.", 9)}, (0, 10, 12, 10)),
+                ("Best scores by opening", "table",
+                 "SELECT family AS \"Opening\", " + ", ".join(
+                     f"coalesce(max(player || ', ' || round(score_pct)::int || '% in ' || games) FILTER (WHERE color = '{color}' AND score_pct > 50), '-') AS \"Best with {color.title()}\"" for color in ("white", "black")) +
+                 " FROM q06_best_players LEFT JOIN (SELECT DISTINCT family, family_games FROM opening_variations WHERE rating_band = {{rating}}) v USING (family) "
+                 "WHERE rating_band = {{rating}} AND place = 1 GROUP BY family, family_games ORDER BY family_games DESC NULLS LAST, family",
+                 about("Score and number of games. Players need at least 10 games in that opening and color, and more games count for more. A dash means that nobody with enough games scores above 50%.", 6), (12, 10, 12, 10)),
+            ],
+            "How games go": [
+                ("Win rate by clock and material, blitz", "line",
+                 "SELECT CASE WHEN clock_decile = 10 THEN round(low)::int || '% or more' "
+                 "ELSE round(low)::int || '-' || round(high)::int || '%' END AS \"Clock left (% of the start)\", "
+                 "CASE material WHEN 'even' THEN 'Even' ELSE material || ' pawns' END AS \"Material\", win_pct AS \"Win rate (%)\" FROM "
+                 "(SELECT *, min(clock_pct_from) OVER (PARTITION BY clock_decile) AS low, max(clock_pct_to) OVER (PARTITION BY clock_decile) AS high "
+                 "FROM q10_clock_and_material WHERE rating_band = {{rating}} AND time_class = 'blitz') t "
+                 "ORDER BY clock_decile, array_position(ARRAY['+3 or more', '+1 to +2', 'even', '-1 to -2', '-3 or less'], material)",
+                 {**chart("Clock left (% of the start)", "Win rate (%)", series="Material"),
+                  **paint({"+3 or more pawns": GREEN, "+1 to +2 pawns": "#8fbfa6", "Even": GREY, "-1 to -2 pawns": "#dba08f", "-3 or less pawns": RED}),
+                  **about("How often a player wins with that much time and material. Three pawns is worth a knight or a bishop.", 10)}, (0, 0, 24, 9)),
+                ("Game length, in moves above or below average", "row",
+                 "WITH f AS (SELECT family, sum(avg_moves * games) / sum(games) AS moves, sum(games) AS games FROM q04_game_length WHERE rating_band = {{rating}} GROUP BY family), "
+                 "a AS (SELECT sum(moves * games) / sum(games) AS usual FROM f) "
+                 "SELECT family AS \"Opening\", round(least(moves - usual, 0)::numeric, 1) AS \"Shorter\", round(greatest(moves - usual, 0)::numeric, 1) AS \"Longer\" "
+                 "FROM (SELECT * FROM f ORDER BY games DESC LIMIT 12) t, a ORDER BY moves - usual DESC",
+                 {**chart("Opening", "Shorter", "Longer"), "stackable.stack_type": "stacked", **paint({"Shorter": BROWN, "Longer": GREEN}), **NO_TITLES,
+                  **about("Difference from the average number of moves, for the 12 most played openings.", 4)}, (0, 9, 12, 9)),
+                ("Moves in known theory", "row",
+                 "SELECT family AS \"Opening\", round((avg_theory_ply / 2)::numeric, 1) AS \"Moves in known theory\" FROM q08_theory_exit WHERE rating_band = {{rating}} ORDER BY avg_theory_ply DESC LIMIT 12",
+                 {**chart("Opening", "Moves in known theory"), **paint({"Moves in known theory": GREEN}), **NO_TITLES, "graph.show_values": True,
+                  **about("Average number of moves before the players leave the opening book. The 12 deepest openings.", 8)}, (12, 9, 12, 9)),
+                ("Draws by rating gap", "line",
+                 "SELECT year::text AS \"Year\", elo_gap || ' points apart' AS \"Rating gap\", draw_pct_3y AS \"Draws (%)\" FROM q05_draws WHERE rating_band = {{rating}} ORDER BY year, split_part(replace(elo_gap, '+', '-'), '-', 1)::int",
+                 {**chart("Year", "Draws (%)", series="Rating gap"), "graph.x_axis.title_text": " ",
+                  **paint({"0-49 points apart": GREEN, "50-99 points apart": "#8fbfa6", "100-199 points apart": GREY, "200+ points apart": BROWN}),
+                  **about("Share of games drawn, averaged over 3 years, by the rating gap between the players.", 5)}, (0, 18, 12, 9)),
+                ("Longest winning streaks", "table",
+                 "SELECT player AS \"Player\", wins AS \"Wins in a row\", avg_elo AS \"Rating\", avg_opponent_elo AS \"Opponents\", "
+                 "to_char(first_win, 'FMMonth YYYY') AS \"When\" FROM q07_win_streaks WHERE rating_band = {{rating}} ORDER BY wins DESC LIMIT 20",
+                 {**columns(**{"Wins in a row": {"show_mini_bar": True}}), **about("Consecutive wins among the player's games in the archive.", 7)}, (12, 18, 12, 9)),
+            ],
+        },
     },
 }

@@ -255,7 +255,7 @@ flowchart LR
 - **Bez lokalnih kopija.** Fajl se raspakuje u hodu, upisuje u HDFS i prekida posle zadatog broja partija.
 - **Bezbedno ponavljanje.** Fajl dobija konačno ime tek kada je ceo. Već učitani meseci se preskaču.
 
-Kada se arhiva učita, Airflow sam pokreće drugi DAG, `batch_processing`:
+Kada se arhiva učita, Airflow sam pokreće drugi DAG, `batch_processing`, a kada on napravi sve tabele, i treći, `player_analysis` (odeljak 9):
 
 | Zadatak | Posao | Rezultat |
 |---|---|---|
@@ -263,6 +263,8 @@ Kada se arhiva učita, Airflow sam pokreće drugi DAG, `batch_processing`:
 | `curated` | `curated.py` | `opening_book` i `win_odds`, dve tabele sa kojima se spaja tok |
 | `questions` (10 puta) | `questions.py` | Po jedna tabela za svako pitanje, u curated zoni i u PostgreSQL-u |
 | `questions` (još 2 puta) | `questions.py` | `opening_variations` (varijante unutar otvaranja) i `next_moves` (šta se u poziciji igralo i sa kojim ishodom), za prikaz table |
+
+Obrada je ponovljiva: isti podaci daju iste rezultate. Zato rangiranja imaju i dodatni kriterijum za jednake vrednosti, a memorija programa Stockfish se prazni pre svake pozicije.
 
 > ⚠️ **Ograničenje:** prvih 100.000 partija u mesecu nije slučajan uzorak, već početak prvog dana u mesecu. Uzorak se povećava promenljivom `GAMES_PER_MONTH`.
 
@@ -285,7 +287,7 @@ Analitičke window funkcije koristi **8 od 10 pitanja**. Kod **5** njih (⭐) wi
 
 Prag *N* za teoriju (pitanje 8) je 50 partija.
 
-**Rejting grupe.** Rezultat svakog pitanja je izračunat posebno za svaku rejting grupu (ispod 1200, zatim po 200 poena, i 2200 i više) i za sve igrače zajedno, u koloni `rating_band`. Igrač zato vidi šta igraju njemu ravni, a ne samo prosek cele arhive. Trener grupu bira filterom na tabli „Coach: opening history“, a prikaz table u kartici *Openings*.
+**Rejting grupe.** Rezultat svakog pitanja je izračunat posebno za svaku rejting grupu (ispod 1200, zatim po 200 poena, i 2200 i više) i za sve igrače zajedno, u koloni `rating_band`. Igrač zato vidi šta igraju njemu ravni, a ne samo prosek cele arhive. Trener grupu bira filterom na tabli „Coach: opening history“, a prikaz table na stranici *Explore*.
 
 ---
 
@@ -310,7 +312,7 @@ sequenceDiagram
     P->>D: stanje tabli, na 2 s
 ```
 
-**Kako vreme teče.** Svaka partija počinje u svom stvarnom trenutku, a simulator iz zapisa na satu računa koliko je igrač razmišljao i toliko čeka pre slanja poteza, podeljeno brzinom. Uz podrazumevanih `SPEED=1` turnir traje koliko i u stvarnosti, a uz `SPEED=60` šezdeset puta kraće.
+**Kako vreme teče.** Svaka partija počinje u svom stvarnom trenutku, a simulator iz zapisa na satu računa koliko je igrač razmišljao i toliko čeka pre slanja poteza, podeljeno brzinom. Igrač u areni sme da prepolovi svoje vreme pre prvog poteza (*berserk*), i to se ne računa kao razmišljanje. Uz podrazumevanih `SPEED=1` turnir traje koliko i u stvarnosti, a uz `SPEED=60` šezdeset puta kraće.
 
 **Odakle turnir.** Sačuvan je u `simulator/tournament.pgn`. Skripta `extract.py` ga je izdvojila iz mesečne Lichess arhive, pa simulatoru ne treba internet.
 
@@ -374,7 +376,7 @@ cd KT2
 cp .env.example .env                    # upisati dve lozinke
 docker compose up -d --build             # ceo sistem, bez učitavanja podataka
 # istorija: Airflow → DAG raw_ingestion → Trigger; obrada se zatim pokreće sama
-python3 metabase/setup.py                # nalog i tri kontrolne table, posle paketne obrade
+python3 metabase/setup.py                # nalog i kontrolne table, posle paketne obrade
 docker compose up -d --build stream simulator   # obrada toka i početak turnira, posle paketne obrade
 # ubrzano: SPEED=10 docker compose up -d --build stream simulator
 docker compose down                      # gašenje, podaci ostaju
@@ -390,9 +392,19 @@ docker compose down                      # gašenje, podaci ostaju
 | Metabase | <http://localhost:3000> | Kontrolne table |
 | Tabla | <http://localhost:8090> | Partije uživo i otvaranja |
 
-**Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i table „Coach: opening history“, „Coach: player analysis“ i „Streamer: live tournament“. Na drugoj može da se izabere igrač, a uz `#refresh=10` u adresi osvežava se na 10 sekundi.
+**Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i četiri kontrolne table. Prva, „Chess: start here“, otvara se kao početna strana i vodi u ostale tri. Svaka od njih je podeljena na stranice (tabove), po jednu za svaki posao:
 
-**Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Pored istorije stoji i predviđanje: koji potez bi čovek tog rejtinga najverovatnije odigrao, i koliko je odigrani potez bio očekivan. Računa ga najmanja verzija modela [Maia-3](https://github.com/CSSLab/maia3) (46 MB, bez grafičke karte, oko 35 ms po poziciji), koja se preuzima pri pravljenju slike. Na 50 partija igrača Papp04 (1.593 poteza) prvi predlog je tačan u 55% slučajeva, a odigrani potez je među prva tri u 82%. Istorija poznaje samo 15% tih pozicija, a na njima je jednako dobra kao model (54% i 55%). Merenje se ponavlja sa `docker compose run --rm -T board python accuracy.py Papp04`. Nije provereno da li su neke od tih partija bile među onima na kojima je model obučen. Kartica *Openings* deli svako otvaranje na varijante, a klik na otvaranje u tabli „Coach: opening history“ prikazuje ga na tabli, bez izlaska iz Metabase-a.
+| Kontrolna tabla | Stranice |
+|---|---|
+| **Coach: player analysis** | *Lesson plan*: rečenice o tome šta igrač treba da popravi i koje poteze; *Openings*; *Clock*; *Progress* |
+| **Coach: opening history** | *Explore*: otvaranja i njihove varijante na tabli; *What scores*; *How games go* |
+| **Streamer: live tournament** | *Live*: partije koje vredi pratiti i činjenice koje mogu odmah da se izgovore; *Players*; *Tournament so far* |
+
+Broj pitanja iz odeljaka 7 i 8 stoji u opisu grafikona. Strimerska tabla se osvežava na 10 sekundi (`#refresh=10` u adresi). Partije koje vredi pratiti bira pogled `games_to_watch`: prednost imaju one u kojima je nekom ostalo manje od 10% vremena, zatim one u kojima vodi igrač sa manje vremena, pa partije jačih igrača.
+
+**Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Pored istorije stoji i predviđanje: koji potez bi čovek tog rejtinga najverovatnije odigrao, i koliko je odigrani potez bio očekivan. Računa ga najmanja verzija modela [Maia-3](https://github.com/CSSLab/maia3) (46 MB, bez grafičke karte, oko 35 ms po poziciji), koja se preuzima pri pravljenju slike. Na 50 partija igrača Papp04 (1.593 poteza) prvi predlog je tačan u 55% slučajeva, a odigrani potez je među prva tri u 82%. Istorija poznaje samo 15% tih pozicija, a na njima je jednako dobra kao model (54% i 55%). Merenje se ponavlja sa `docker compose run --rm -T board python accuracy.py Papp04`. Nije provereno da li su neke od tih partija bile među onima na kojima je model obučen.
+
+U Metabase-u se tabla prikazuje u tri oblika. Trener na stranici igrača vidi loše navike u otvaranju: crvena strelica je potez koji igrač obično povlači, a zelena onaj koji je igračima njegove rejting grupe doneo više poena. Na istoriji otvaranja vidi varijante sa udelima i ishodima. Strimer vidi partije uživo, a tabla može sama da prelazi na najzanimljiviju.
 
 **Analiza igrača:** tabla „Coach: player analysis“ prikazuje otvaranja, poteze, vreme i napredak izabranog igrača. Dostupni su igrači sa bar 100 partija u arhivi, kao i svaki igrač čije se partije preuzmu sa Lichess-a (*Export games* na profilu, sa satovima i otvaranjima) u folder `KT2/players/`. Posle dodavanja fajla ručno se pokreće DAG `player_analysis`, a zatim `metabase/setup.py`. Učinak (*score*) je broj osvojenih poena po partiji u procentima, gde pobeda nosi 1, a remi pola poena. Poredi se sa očekivanim (*expected*), koji po Elo formuli sledi iz rejtinga oba igrača, pa jači protivnici ne kvare sliku o otvaranju. Slaba mesta se porede sa igračima iste rejting grupe. Prikazano je i prosečno vreme po potezu za svaku vrstu partija, uz vreme protivnika. Partije preuzetih igrača su u posebnim tabelama i ne ulaze u deset paketnih pitanja.
 
@@ -435,7 +447,7 @@ KT2/
 | 10 paketnih pitanja, 8 sa window funkcijama | `questions.py` |
 | 5 obrada toka, spajanja i vremenski prozori | `stream.py` |
 | Orkestracija obrade | DAG `batch_processing` |
-| Vizualizacija | Metabase, tri kontrolne table; `board`, partije uživo i otvaranja |
+| Vizualizacija | Metabase, četiri kontrolne table; `board`, partije uživo i otvaranja |
 
 ---
 

@@ -113,7 +113,7 @@ RESULTS = {
             SELECT *, round(100 * (if(split(position_key, ' ')[1] = 'w', white_wins, black_wins) + draws / 2) / games, 1) AS pct
             FROM next_moves WHERE games >= 100 AND share_pct >= 5),
         best AS (
-            SELECT rating_band, position_key, max_by(san, pct) AS better_move, max(pct) AS better_pct FROM everyone GROUP BY 1, 2),
+            SELECT rating_band, position_key, max_by(san, struct(pct, san)) AS better_move, max(pct) AS better_pct FROM everyone GROUP BY 1, 2),
         level AS (SELECT player, {rating_band('avg(elo)')} AS rating_band FROM sides GROUP BY 1)
         SELECT player, color, family, array_join(transform(split(line, ' '), (move, i) ->
                    concat(if(i % 2 = 0, concat(int(i / 2 + 1), '. '), ''), move)), ' ') AS line,

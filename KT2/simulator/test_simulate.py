@@ -17,6 +17,13 @@ assert len(spans) == len(games)
 parallel = peak(list(spans.values()))
 assert parallel >= 64, parallel
 
+# niko ne igra dve partije istovremeno, ni kada je prepolovio svoje vreme (berserk)
+busy = {}
+for start in (e for e in events if e["event"] == "start"):
+    for player in (start["white"], start["black"]):
+        busy.setdefault(player, []).append(spans[start["game_id"]])
+assert all(a[1] <= b[0] for own in busy.values() for a, b in zip(sorted(own), sorted(own)[1:]))
+
 for game_id in spans:
     own = [e for e in events if e["game_id"] == game_id]
     assert own[0]["event"] == "start" and own[-1]["event"] == "end" and own[-1]["result"] != "*"

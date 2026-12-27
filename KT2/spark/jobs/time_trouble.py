@@ -27,13 +27,14 @@ def judge(engine, board, move):
 
     limit, side = chess.engine.Limit(nodes=NODES), board.turn
     value = lambda info: max(-CAP, min(CAP, info["score"].pov(side).score(mate_score=100000)))
-    before = engine.analyse(board, limit)
+    # Nova partija prazni memoriju programa, pa ocena ne zavisi od ranijih pozicija i ponovljena obrada daje isto.
+    before = engine.analyse(board, limit, game=object())
     if abs(value(before)) > BALANCED:
         return None
     if before["pv"][0] == move:
         return True, 0
     board.push(move)
-    after = engine.analyse(board, limit)
+    after = engine.analyse(board, limit, game=object())
     board.pop()
     return False, max(0, value(before) - value(after))
 

@@ -67,8 +67,9 @@ def load_names():
 
 
 def games():
-    return query("""SELECT game_id, white, black, white_elo, black_elo, ply, result FROM live_board
-                    ORDER BY result <> '*', white_elo + black_elo DESC NULLS LAST, game_id""")
+    return query("""SELECT game_id, b.white, b.black, b.white_elo, b.black_elo, b.ply, b.result, w.why
+                    FROM live_board b LEFT JOIN games_to_watch w USING (game_id)
+                    ORDER BY b.result <> '*', w.excitement DESC NULLS LAST, b.white_elo + b.black_elo DESC NULLS LAST, game_id""")
 
 
 def game(id):
@@ -113,6 +114,19 @@ def repertoire(player, color):
     return [{**row, "known": row["opening"] in LINES} for row in rows]
 
 
+def fixes(player):
+    """Potezi koje igrač ponavlja, a donose mu manje poena od očekivanog. Prvo oni za koje postoji bolji poznat potez."""
+    return query("""SELECT family, color, line, move, san, games, score_pct, expected_pct, everyone_pct, better_move, better_pct, rating_band
+                    FROM (SELECT *, better_move <> san AND better_pct >= coalesce(everyone_pct, 0) + 3 AS better FROM player_weak_spots) w
+                    WHERE player = %s AND games >= 10 AND better ORDER BY points_lost DESC LIMIT 12""", player)
+
+
+def played(player):
+    return query("""SELECT game_id, played_at::date::text AS day, color, CASE color WHEN 'white' THEN black ELSE white END AS opponent,
+                           CASE color WHEN 'white' THEN black_elo ELSE white_elo END AS opponent_elo, score, opening, time_class
+                    FROM player_games WHERE player = %s ORDER BY played_at DESC LIMIT 300""", player)
+
+
 def show(what, player):
     """Partija (oznaka) ili niz poteza ('1. e4 c5 2. Nf3') izabran na kontrolnoj tabli."""
     found = query("""SELECT white, black, white_elo, black_elo, result, color, moves FROM player_games
@@ -144,7 +158,8 @@ def position(fen, elo, opponent_elo, scout="", color="", rating=""):
 
 ROUTES = {"/api/games": games, "/api/game": game, "/api/position": position,
           "/api/openings": openings, "/api/line": line,
-          "/api/players": players, "/api/repertoire": repertoire, "/api/show": show}
+          "/api/players": players, "/api/repertoire": repertoire, "/api/show": show,
+          "/api/fixes": fixes, "/api/played": played}
 
 
 class Handler(SimpleHTTPRequestHandler):

@@ -99,3 +99,29 @@ body, body * { font-family: var(--mb-default-font-family) !important; }
 
 /* Gornja traka: u tamnoj temi je Metabase boji plavo */
 [data-testid="app-bar"] > * { background: var(--mb-color-background-primary) !important; }
+
+/* Manje zaglavlje, da ceo prvi ekran stane na 1080 piksela */
+[data-testid="dashboard-header"] { min-height: 56px !important; padding-top: 4px !important; padding-bottom: 0 !important; }
+[data-testid="dashboard-header"] textarea, [data-testid="dashboard-header"] [data-testid="editable-text"] { font-size: 18px !important; }
+[data-testid="app-bar"] button[aria-label="New"] { background: none !important; color: var(--mb-color-text-secondary) !important; border: 1px solid var(--mb-color-border) !important; }
+[data-testid="app-bar"] button[aria-label="New"] * { color: inherit !important; }
+
+/* Broj redova ispod tabele samo zauzima mesto */
+[data-testid="dashcard"] [data-testid="table-footer"] { display: none !important; }
+
+/* Plave podloge koje Metabase upisuje direktno u element */
+[data-testid="mini-bar-container"] { background-color: var(--mb-color-border) !important; border-radius: 1px !important; }
+[data-testid="mini-bar"] { background-color: #4a8a68 !important; border-radius: 1px !important; }
+[data-testid="mini-bar-cell"] * { font-weight: 400 !important; }
+[role="treeitem"][aria-selected="true"], [data-testid="main-navbar-root"] [aria-selected="true"], [data-testid="main-navbar-root"] a[aria-current="page"] { background: color-mix(in srgb, var(--mb-color-brand) 14%, transparent) !important; }
+
+/* Tabela ima istu podlogu kao kartica u kojoj stoji */
+[data-testid="table-root"] { --mb-color-background_page-primary: var(--mb-color-bg-dashboard-card) !important; }
+
+/* Uputstva za sam Metabase nisu za trenera i strimera */
+[data-testid="main-navbar-root"] nav > div > div > div:has([href="/getting-started"]) { display: none !important; }
+
+/* Umesto jedrilice kada nema redova: kratka poruka */
+[data-testid="dashcard"] .mb-mantine-Stack-root[style*="text-disabled-text"] > :not(:last-child) { display: none !important; }
+[data-testid="dashcard"] .mb-mantine-Stack-root[style*="text-disabled-text"] > :last-child { font-size: 0 !important; }
+[data-testid="dashcard"] .mb-mantine-Stack-root[style*="text-disabled-text"] > :last-child::after { content: "Not enough games for this yet"; font-size: 13px; font-weight: 400; color: var(--mb-color-text-secondary); }

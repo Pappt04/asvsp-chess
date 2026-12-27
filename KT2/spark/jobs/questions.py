@@ -128,13 +128,14 @@ QUESTIONS = {
 
     # 10. Ishod prema preostalom vremenu (decili) i materijalu; vreme po potezu iz prethodnog stanja sata.
     # Uzima se svaki peti potez igrača: susedni potezi su skoro isto stanje, a sortiranje je pet puta manje.
+    # game_id i ply razrešavaju jednaka vremena, da ponovljena obrada da isti rezultat.
     "q10_clock_and_material": f"""
         WITH timed AS (
             SELECT game_id, ply, clock_seconds, white_material, black_material,
                    LAG(clock_seconds, 2) OVER (PARTITION BY game_id ORDER BY ply) AS previous_clock
             FROM moves),
         states AS (
-            SELECT rating_band, {TIME_CLASS} AS time_class, 100 * clock_seconds / base_seconds AS clock_pct,
+            SELECT game_id, ply, rating_band, {TIME_CLASS} AS time_class, 100 * clock_seconds / base_seconds AS clock_pct,
                    previous_clock + increment_seconds - clock_seconds AS seconds_spent,
                    CASE WHEN {MATERIAL_DIFF} <= -3 THEN '-3 or less' WHEN {MATERIAL_DIFF} < 0 THEN '-1 to -2'
                         WHEN {MATERIAL_DIFF} = 0 THEN 'even' WHEN {MATERIAL_DIFF} < 3 THEN '+1 to +2'
@@ -142,7 +143,7 @@ QUESTIONS = {
                    CASE WHEN result = '1/2-1/2' THEN 0.5 WHEN (result = '1-0') = (ply % 2 = 1) THEN 1.0 ELSE 0.0 END AS score
             FROM timed JOIN rated USING (game_id)
             WHERE previous_clock IS NOT NULL AND base_seconds > 0 AND ply % 10 IN (0, 1)),
-        tiles AS (SELECT *, NTILE(10) OVER (PARTITION BY rating_band, time_class ORDER BY clock_pct) AS clock_decile FROM states)
+        tiles AS (SELECT *, NTILE(10) OVER (PARTITION BY rating_band, time_class ORDER BY clock_pct, game_id, ply) AS clock_decile FROM states)
         SELECT rating_band, time_class, clock_decile, material, count(*) AS positions,
                round(min(clock_pct), 1) AS clock_pct_from, round(max(clock_pct), 1) AS clock_pct_to,
                round(avg(seconds_spent), 1) AS avg_seconds_spent,

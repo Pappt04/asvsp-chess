@@ -14,4 +14,7 @@ assert not blunder[4] and blunder[5] >= 500, blunder
 # Uzimanje nazad je i najbolji i najčešći potez
 recapture, = judge("e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6", 8)
 assert recapture[4:] == (True, 0, True), recapture
+# Ocena poteza ne zavisi od pozicija koje je program ranije video
+game = "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be2 e5 Nb3 Be7 O-O O-O a4 Be6 f4 Qc7 Kh1 Nbd7 f5 Bc4 a5 b5"
+assert judge(game, *range(9, 27))[-6:] == [row for ply in range(21, 27) for row in judge(game, ply)]
 print("OK", blunder, recapture)

@@ -1,8 +1,9 @@
-"""Podešava Metabase: admin nalog, veza ka uslužnoj bazi i kontrolne table za obe persone.
+"""Podešava Metabase: admin nalog, veza ka uslužnoj bazi, kontrolne table za obe persone i početna strana.
 
 python3 metabase/setup.py [coach|streamer]   (klaster mora da radi; ponovno pokretanje zamenjuje table)
 """
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -16,8 +17,9 @@ ENV = dict(line.split("=", 1) for line in (Path(__file__).parent.parent / ".env"
 ADMIN = {"first_name": "Admin", "last_name": "Chess", "email": "admin@chess.local",
          "password": ENV["METABASE_PASSWORD"]}
 BOARD_HOST = "localhost:8090"  # stranica sa šahovskom tablom (servis board), ugrađena u kontrolne table
-# Klik na kolonu postavlja filter, pa tabla pokaže izabrano: kolona -> filter
-CLICKS = {"Opening": "opening", "Position": "show", "Game": "show", "Player": "player"}
+# Klik na kolonu postavlja filter: kolona -> filter
+CLICKS = {"Opening": "opening", "Player": "player"}
+HOME = "Chess: start here"  # početna strana: po jedan ulaz za svaku personu
 
 
 def api(method, path, body=None, session=None):
@@ -29,6 +31,32 @@ def api(method, path, body=None, session=None):
             return json.loads(r.read() or "null")
     except urllib.error.HTTPError as error:
         raise SystemExit(f"{method} {path}: {error.code} {error.read().decode()[:500]}")
+
+
+def virtual(display, **settings):
+    """Kartica bez pitanja: tekst ili ugrađena stranica."""
+    return {"card_id": None, "visualization_settings": {**settings, "virtual_card": {
+        "name": None, "display": display, "visualization_settings": {}, "dataset_query": {}, "archived": False}}}
+
+
+NARROW = {"table.column_widths": [95, 200]}  # tri tabele u redu moraju da stanu i na ekran laptopa
+
+
+def start_page(player, ids):
+    """Po jedan ulaz za svaki posao, sa pregledom ispod. Kartice nemaju filtere: igrač je upisan, a neobavezni uslovi izostaju."""
+    entries = [
+        ("Prepare a lesson", "Coach: player analysis", f"{player}: moves to fix, openings, clock",
+         "What to work on", "table", coach.FINDINGS.replace("{{player}}", f"'{player}'"), {**coach.FINDINGS_LOOK, **NARROW}),
+        ("Study openings", "Coach: opening history", "What players of each rating play and win",
+         f"Most played this year, rating {coach.LEVEL}", "table", coach.MOST_PLAYED.replace("Since last year", "Change").replace("{{rating}}", f"'{coach.LEVEL}'"), {"table.column_widths": [45, 165, 72, 73]}),
+        ("Follow the tournament", "Streamer: live tournament", "Live board and lines to say on stream",
+         "Say this now", "table", re.sub(r"\[\[.*?\]\]", "", streamer.LINES), {**streamer.LINES_LOOK, **NARROW}),
+    ]
+    cards = []
+    for i, (title, name, text, *preview, look) in enumerate(entries):
+        cards.append((title, "text", f"## [{title}](/dashboard/{ids[name]})\n\n{text}", {}, (8 * i, 0, 8, 2)))
+        cards.append((*preview, look, (8 * i, 2, 8, 10)))
+    return {"filters": {}, "tabs": {"Start": cards}}
 
 
 def main():
@@ -52,10 +80,12 @@ def main():
         raise SystemExit("nema analize igrača, prvo pokrenuti DAG player_analysis")
     default = top[0][0]
 
+    everything = coach.DASHBOARDS | streamer.DASHBOARDS
+    ids = {title: existing.get(title) or api("POST", "/dashboard", {"name": title}, session)["id"] for title in (*everything, HOME)}
     chosen = {"coach": coach.DASHBOARDS, "streamer": streamer.DASHBOARDS}
-    for title, dashboard in (chosen[sys.argv[1]] if sys.argv[1:] else coach.DASHBOARDS | streamer.DASHBOARDS).items():
+    for title, dashboard in ((chosen[sys.argv[1]] if sys.argv[1:] else everything) | {HOME: start_page(default, ids)}).items():
         # Postojeća tabla zadržava adresu; stara pitanja se uklanjaju tek kada nova rade.
-        dash = existing.get(title) or api("POST", "/dashboard", {"name": title}, session)["id"]
+        dash = ids[title]
         old = [c["card_id"] for c in api("GET", f"/dashboard/{dash}", session=session)["dashcards"] if c["card_id"]]
         filters = dashboard["filters"]
         parameters = {f: {"id": f, "name": label, "slug": f, "type": "string/=", "sectionId": "string"}
@@ -65,20 +95,18 @@ def main():
         if "rating" in filters:
             parameters["rating"] |= {"default": [coach.LEVEL], "required": True, "values_query_type": "list",
                                      "values_source_type": "static-list", "values_source_config": {"values": coach.LEVELS}}
-        page, board_row, board_height = dashboard["board"]
-        address = f"http://{BOARD_HOST}/{page}"
-        cards = [{"id": -100, "card_id": None, "col": 0, "row": board_row, "size_x": 24, "size_y": board_height,
-                  "parameter_mappings": [{"parameter_id": f, "target": ["text-tag", f]}
-                                         for f in filters if f"{{{{{f}}}}}" in address],
-                  "visualization_settings": {
-                      "virtual_card": {"name": None, "display": "iframe", "visualization_settings": {},
-                                       "dataset_query": {}, "archived": False}, "iframe": address}}]
-        for i, (name, display, sql, settings, (col, row, w, h)) in enumerate(dashboard["cards"]):
-            place = {"id": -1 - i, "col": col, "row": row + (board_height if row >= board_row else 0), "size_x": w, "size_y": h}
+        cards, tabs = [], [{"id": -1 - t, "name": tab} for t, tab in enumerate(dashboard["tabs"])]
+        content = [(-1 - t, *card) for t, tab in enumerate(dashboard["tabs"].values()) for card in tab]
+        if len(tabs) == 1:  # jedna kartica ne traži jezičak
+            tabs = []
+        for i, (tab, name, display, sql, settings, (col, row, w, h)) in enumerate(content):
+            place = {"id": -1 - i, "dashboard_tab_id": tab if tabs else None, "col": col, "row": row, "size_x": w, "size_y": h}
+            if display == "page":
+                cards.append({**place, **virtual("iframe", iframe=f"http://{BOARD_HOST}/{sql}"), "parameter_mappings": [
+                    {"parameter_id": f, "target": ["text-tag", f]} for f in filters if f"{{{{{f}}}}}" in sql]})
+                continue
             if display == "text":
-                cards.append({**place, "card_id": None, "parameter_mappings": [], "visualization_settings": {
-                    "virtual_card": {"name": None, "display": "text", "visualization_settings": {}, "dataset_query": {},
-                                     "archived": False}, "text": sql, **settings}})
+                cards.append({**place, **virtual("text", text=sql), "parameter_mappings": []})
                 continue
             used = [f for f in filters if f"{{{{{f}}}}}" in sql]
             tags = {f: {"id": f, "name": f, "display-name": filters[f], "type": "text",
@@ -108,11 +136,19 @@ def main():
                 "parameter_mappings": [{"parameter_id": f, "card_id": card, "target": ["variable", ["template-tag", f]]} for f in used],
             })
         api("PUT", f"/dashboard/{dash}",
-            {"dashcards": cards, "parameters": list(parameters.values()), "width": "full"}, session)
+            {"tabs": tabs, "dashcards": cards, "parameters": list(parameters.values()), "width": "full"}, session)
         for card in old:
             api("PUT", f"/card/{card}", {"archived": True}, session)
         live = title.startswith("Streamer")
         print(f"{title}: http://localhost:3000/dashboard/{dash}" + ("#refresh=10" if live else ""))
+    for setting, value in (("custom-homepage", True), ("custom-homepage-dashboard", ids[HOME]), ("dismissed-custom-dashboard-toast", True)):
+        api("PUT", f"/setting/{setting}", {"value": value}, session)
+    # Obeleživači stoje na vrhu bočne trake, a početna strana je tamo već kao Home
+    marked = {b["item_id"] for b in api("GET", "/bookmark", session=session) if b["type"] == "dashboard"}
+    for title in everything:
+        if ids[title] not in marked:
+            api("POST", f"/bookmark/dashboard/{ids[title]}", {}, session)
+    api("PUT", "/bookmark/ordering", {"orderings": [{"type": "dashboard", "item_id": ids[title]} for title in everything]}, session)
     print(f"Prijava: {ADMIN['email']}, lozinka je METABASE_PASSWORD iz fajla .env")
 
 

@@ -24,7 +24,9 @@ def game_events(game, t0):
     """(sekunde od početka turnira, događaj) za jednu partiju."""
     h = game.headers
     board = game.board()
-    increment = int(h["TimeControl"].split("+")[1])
+    base, increment = map(int, h["TimeControl"].split("+"))
+    # Prvi potez se igra bez trošenja vremena. Kada je na satu tada manje, igrač je pre partije prepolovio svoje vreme (berserk).
+    first = [int(node.clock()) for node in list(game.mainline())[:2]] + [base, base]
     state = {
         "event": "start",
         "tournament": h["Event"].rsplit("/", 1)[-1],
@@ -38,8 +40,8 @@ def game_events(game, t0):
         "san": None,
         "uci": None,
         "fen": board.fen(),
-        "white_clock": int(h["TimeControl"].split("+")[0]),
-        "black_clock": int(h["TimeControl"].split("+")[0]),
+        "white_clock": min(first[0], base),
+        "black_clock": min(first[1], base),
         "result": "*",
     }
     elapsed = started(game) - t0
