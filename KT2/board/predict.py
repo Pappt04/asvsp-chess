@@ -1,7 +1,7 @@
-"""Koji potez bi čovek datog rejtinga najverovatnije odigrao: model Maia-3 (CSSLab, Univerzitet u Torontu).
+"""The move a person of a given rating would most likely play: the Maia-3 model (CSSLab, University of Toronto).
 
-Nije ocena najboljeg poteza. Model se preuzima pri pravljenju slike (Dockerfile) i nije deo ovog repozitorijuma.
-Ovaj modul koristi i paketna obrada (spark/jobs/time_trouble.py).
+This is not a rating of the best move. The model is downloaded when the image is built (Dockerfile) and is not part of this repository.
+Batch processing uses this module too (spark/jobs/time_trouble.py).
 """
 import chess
 import numpy as np
@@ -14,14 +14,14 @@ session = None
 def load(threads=2):
     global session
     options = onnxruntime.SessionOptions()
-    # viši nivo menja raspored memorije i sa ovim modelom ruši proces (isprobano od 1.23 do 1.32)
+    # a higher level changes the memory layout and crashes the process with this model (tried from 1.23 to 1.32)
     options.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
     options.intra_op_num_threads = threads
     session = onnxruntime.InferenceSession(MODEL, options, providers=["CPUExecutionProvider"])
 
 
 def index(move, flip):
-    """Mesto poteza u izlazu modela. Model uvek gleda iz ugla belog, pa se za crnog tabla okreće."""
+    """Index of the move in the model output. The model always looks from White's side, so the board is mirrored for Black."""
     start, end = (move.from_square ^ 56, move.to_square ^ 56) if flip else (move.from_square, move.to_square)
     if move.promotion:
         return 4096 + 4 * (8 * chess.square_file(start) + chess.square_file(end)) + (5 - move.promotion)
@@ -36,7 +36,7 @@ def tokens(board):
 
 
 def predict(board, elo, opponent_elo):
-    """[(potez, verovatnoća u %)], od najverovatnijeg."""
+    """[(move, probability in %)], most likely first."""
     legal = list(board.legal_moves)
     if not legal:
         return []

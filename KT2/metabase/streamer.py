@@ -1,15 +1,15 @@
-"""Kontrolna tabla za strimera: šta sada reći i koju partiju prikazati, pa pet pitanja sa turnira."""
+"""Dashboard for the streamer: what to say now and which game to show, then the five questions from the tournament."""
 from charts import BROWN, DARK, GREEN, GREY, LIGHT, NO_TITLES, PAGE, PERCENT, WRAP, about, chart, columns, paint
 
 RUN = "tournament = (SELECT tournament FROM latest_run)"
-PLAYER = "[[AND player = {{player}}]]"  # filter po igraču; bez izbora prikazuje sve
+PLAYER = "[[AND player = {{player}}]]"  # filter by player; without a choice it shows everything
 
 
 def clock(c):  # 75 -> 1:15
     return f"({c} / 60) || ':' || lpad(({c} % 60)::text, 2, '0')"
 
 
-# Rečenice za prenos: prvo partije koje traju (najviše dve po vrsti), pa činjenice o turniru. Posle turnira ostaju samo činjenice.
+# Lines for the broadcast: first the running games (at most two of a kind), then facts about the tournament. Only the facts remain after it ends.
 LINES = f"""
 WITH w AS (SELECT * FROM games_to_watch WHERE true [[AND {{{{player}}}} IN (white, black)]]),
   finished AS (SELECT * FROM live_board WHERE result <> '*'),
@@ -73,7 +73,7 @@ SELECT topic AS "Topic", line AS "Say this" FROM lines WHERE rank <= CASE WHEN k
 LINES_LOOK = {**columns(**{"Say this": WRAP}), "table.column_widths": [110, 300],
               **about("Ready sentences. Games in progress come first, then facts about the tournament. Choose a player at the top to hear only about their game.")}
 
-# Pitanje 4: šanse igrača sa manje vremena u partijama koje traju; posle turnira pobede uprkos najmanjim šansama
+# Question 4: chances of the player with less time in the running games; after the tournament, wins against the smallest chances
 CHANCES = f"""
 SELECT c.player AS "Player", CASE c.color WHEN 'white' THEN b.black ELSE b.white END AS "Opponent", {clock('c.clock_seconds')} AS "Clock",
        CASE WHEN c.material_diff = 0 THEN 'even' ELSE to_char(c.material_diff, 'FMSG99') END AS "Material",
@@ -83,7 +83,7 @@ FROM live_chances c JOIN live_board b USING (tournament, game_id)
 WHERE (b.result = '*' OR c.clock_seconds > 0) {PLAYER}
 ORDER BY b.result <> '*', CASE WHEN b.result = '*' THEN c.clock_seconds WHEN (b.result = '1-0') = (c.color = 'white') AND b.result <> '1/2-1/2' THEN c.win_pct ELSE 1000 END, c.game_id LIMIT 12"""
 
-# Pitanje 1: šta se menja kada vreme ističe; potezi posle desetog, vreme na satu pre poteza
+# Question 1: what changes as time runs out; moves after the tenth, clock before the move
 TIME_RANGES = f"""
 WITH k AS (
     SELECT game_id, ply, san, CASE WHEN ply % 2 = 1 THEN white ELSE black END AS player,
@@ -96,13 +96,13 @@ SELECT CASE WHEN before > 180 THEN 'More than 3 minutes' WHEN before > 60 THEN '
        round(avg(before - now + inc), 1) AS "Seconds per move"
 FROM t WHERE ply > 20 AND before IS NOT NULL {PLAYER} GROUP BY 1 HAVING count(*) >= 30 ORDER BY max(before) DESC"""
 
-# Pitanje 1: ko tada najviše napada; klizni prozori se preklapaju, svaki peti daje podelu bez ponavljanja
+# Question 1: who attacks most then; the sliding windows overlap, and every fifth one gives a split without repetition
 AGGRESSIVE = f"""
 SELECT player AS "Player", sum(moves) AS "Moves short of time", round(sum(capture_pct * moves) / sum(moves), 1) AS "Captures", round(sum(check_pct * moves) / sum(moves), 1) AS "Checks"
 FROM player_time_pressure WHERE low_time AND extract(minute FROM window_start)::int % 5 = 0 {PLAYER}
 GROUP BY player HAVING sum(moves) >= 20 ORDER BY (sum(capture_pct * moves) + sum(check_pct * moves)) / sum(moves) DESC LIMIT 12"""
 
-# Pitanje 2: lovci ili skakači; igrači sa najviše poteza
+# Question 2: bishops or knights; the players with the most moves
 MINORS = f"""
 SELECT player AS "Player", round(100.0 * bishop_moves / moves, 1) AS "Bishop moves", round(100.0 * knight_moves / moves, 1) AS "Knight moves"
 FROM live_minor_pieces WHERE {RUN} AND moves >= 40 {PLAYER} ORDER BY moves DESC LIMIT 12"""
@@ -111,14 +111,14 @@ BISHOP_PAIR = f"""
 SELECT player AS "Player", moves AS "Moves", round(100.0 * bishop_pair_moves / moves, 1) AS "Moves with both bishops"
 FROM live_minor_pieces WHERE {RUN} AND moves >= 100 {PLAYER} ORDER BY 3 DESC LIMIT 12"""
 
-# Pitanje 3: figure po boji, po partiji, da se brojevi mogu izgovoriti
+# Question 3: pieces by colour, per game, so that the numbers can be said out loud
 PIECES = f"""
 SELECT CASE piece WHEN 'P' THEN 'Pawn' WHEN 'N' THEN 'Knight' WHEN 'B' THEN 'Bishop' WHEN 'R' THEN 'Rook' WHEN 'Q' THEN 'Queen' ELSE 'King' END AS "Piece",
        round(100.0 * sum(moves) FILTER (WHERE color = 'white') / nullif(sum(sum(moves) FILTER (WHERE color = 'white')) OVER (), 0), 1) AS "White",
        round(100.0 * sum(moves) FILTER (WHERE color = 'black') / nullif(sum(sum(moves) FILTER (WHERE color = 'black')) OVER (), 0), 1) AS "Black"
 FROM live_pieces WHERE {RUN} {PLAYER} GROUP BY piece ORDER BY sum(moves) DESC"""
 
-# Pitanje 5: repertoar na ovom turniru, bez ECO oznaka
+# Question 5: the repertoire in this tournament, without ECO codes
 REPERTOIRE = f"""
 SELECT player AS "Player", initcap(color) AS "Color", family AS "Opening", games AS "Games", score_pct AS "Score"
 FROM player_repertoire WHERE true {PLAYER} ORDER BY games DESC, score_pct DESC, player LIMIT 50"""

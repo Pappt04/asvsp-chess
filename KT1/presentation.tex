@@ -1,0 +1,182 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{booktabs,tabularx,array}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage{graphicx}
+\usepackage{skak}
+\hypersetup{colorlinks=true,urlcolor=accent,linkcolor=accent}
+\definecolor{ink}{HTML}{1B2A3A}
+\newcommand{\lichesslogo}{\begin{tikzpicture}[remember picture,overlay]\node[anchor=north east,inner sep=0pt,xshift=-3mm,yshift=-2mm] at (current page.north east){\includegraphics[height=8mm]{lichess-logo.png}};\end{tikzpicture}}
+\usetheme{metropolis}
+\setbeamertemplate{navigation symbols}{}
+\definecolor{accent}{HTML}{2F5D8A}
+\setbeamercolor{frametitle}{bg=accent}
+\setbeamercolor{progress bar}{fg=accent}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\tsmall}{\fontsize{8.5}{10.5}\selectfont}
+
+\title{Chess openings: history and live play}
+\subtitle{The Lichess game archive compared with live Lichess games}
+\author{Papp Tamas}
+\institute{E2 25-2026}
+
+\begin{document}
+\begin{frame}[plain,t]
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[ink] (current page.north west) rectangle (current page.south east);
+  % checkerboard strip along the left edge
+  \foreach \r in {0,...,7}{\foreach \c in {0,1}{
+    \pgfmathparse{mod(\r+\c,2)==0 ? 1 : 0}
+    \ifnum\pgfmathresult=1 \fill[white,opacity=0.9] ([xshift=\c*8mm,yshift=-\r*8mm-0mm]current page.north west) rectangle ++(8mm,-8mm);
+    \else \fill[accent] ([xshift=\c*8mm,yshift=-\r*8mm]current page.north west) rectangle ++(8mm,-8mm);\fi}}
+  \node[anchor=west,text=white,align=left,text width=0.44\paperwidth] at ([xshift=22mm,yshift=2mm]current page.west)
+    {{\huge\bfseries Chess openings:\\history and live play}\\[4mm]
+     {\large The Lichess game archive compared\\with live Lichess games}\\[8mm]
+     {\normalsize Papp Tamas}\\[1mm]
+     {\small\color{white!70!ink} E2 25-2026}};
+  \node[anchor=center,fill=white,rounded corners=2pt,inner sep=2mm] at ([xshift=-28mm,yshift=-4mm]current page.east)
+    {\fontsize{14}{14}\selectfont \newgame\hidemoves{1. e4 e5 2. Nf3 Nc6 3. Bb5 a6}\showboard};
+  \node[anchor=north east,inner sep=0pt,xshift=-5mm,yshift=-5mm,fill=white,circle] at (current page.north east){\includegraphics[height=9mm]{lichess-logo.png}};
+\end{tikzpicture}
+\end{frame}
+
+\begin{frame}[t,shrink=8]{Domain and motivation}\small
+\textbf{Domain.} Chess openings in online play.
+\begin{itemize}
+  \item Lichess publishes its rated games as monthly PGN archives (\href{https://database.lichess.org/}{database.lichess.org}).
+  \item Games are also being played live, mostly at fast time controls.
+\end{itemize}
+\begin{alertblock}{Key question}
+What does history say about openings and about chances under time and material pressure, and how does that apply to a game being played live?
+\end{alertblock}
+\textbf{Motivation}
+\begin{itemize}
+  \item Coaches and content creators compare databases by hand and cannot see what is being played live right now.
+  \item The archive is large and static, while the live stream is continuous and current.
+  \item Batch processing replays millions of archived games, and stream processing joins live events with the result of batch processing.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[t]{Persona 1: chess club coach}\small
+\textbf{Background.} 41 years old, a club coach. Trains about 25 juniors and adults (rated roughly 1400--2000) and prepares a new opening lesson every week.
+\vspace{1mm}
+
+\textbf{Interests.} Reliable opening repertoires, what strong players choose, up-to-date lessons.
+\vspace{1mm}
+
+\textbf{Daily needs.} Builds repertoires from books and databases, but compares them by hand. Wants to know which openings are reliable, which are fashionable or declining, and how deep theory goes.
+\vspace{1mm}
+
+\textbf{Data of interest.} Results by opening, popularity over time, depth of theory, player statistics.
+\vspace{1mm}
+
+\end{frame}
+
+\begin{frame}[t,shrink=6]{Persona 2: chess streamer and commentator}\small
+\textbf{Background.} 29 years old, streams chess to a few thousand viewers. Commentates live games while they are being played.
+\vspace{1mm}
+
+\textbf{Focus.} The \emph{current} game and its players. Needs real-time statistics, per player, while on air.
+\vspace{1mm}
+
+\textbf{Daily needs.} To back the commentary with live facts about the player at the board, within a few seconds of every move.
+\vspace{1mm}
+
+\end{frame}
+
+\begin{frame}{Primary dataset: the Lichess open database}\lichesslogo
+\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\textbf{Source} & \href{https://database.lichess.org/}{database.lichess.org}\\[2mm]
+\textbf{Content} & Players, ratings, date, time control, result, ECO code and opening name, list of moves with clock times\\[2mm]
+\textbf{Format} & PGN text, compressed (\texttt{.pgn.zst})\\[2mm]
+\textbf{Loading} & Automatic download of the chosen monthly files\\[2mm]
+\textbf{Size} & Several months, chosen so that they are well above 300 MB\\[2mm]
+\textbf{Role} & The baseline ``opening book'' and historical statistics
+\end{tabularx}
+\end{frame}
+
+\begin{frame}{Second dataset: the live Lichess API}\lichesslogo
+\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\textbf{Source} & Live Lichess API, \href{https://lichess.org/api}{lichess.org/api}\\[2mm]
+\textbf{Content} & FEN position, last move, clocks, players, ratings, game status\\[2mm]
+\textbf{Format} & JSON / NDJSON stream of events\\[2mm]
+\textbf{Loading} & Continuous consumers: games of followed players and TV feeds by time control\\[2mm]
+\textbf{Rate} & Continuous stream, a low to moderate number of events\\[2mm]
+\textbf{Role} & Live behaviour is compared with the baseline
+\end{tabularx}
+\end{frame}
+
+\begin{frame}[t]{Connecting the two datasets}
+\small
+Both sources describe a chess position, so the normalised position is the join key.
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,
+  box/.style={draw,rounded corners,fill=accent!10,align=center,font=\scriptsize,minimum height=8mm,text width=3.9cm},
+  key/.style={draw,rounded corners,fill=accent,text=white,align=center,font=\scriptsize\bfseries,minimum height=8mm,text width=3.6cm},
+  every path/.style={->}]
+\node[box] (a1) at (0,0.8) {Archived game (PGN)\\\texttt{1. e4 e5 2. Nf3 Nc6}};
+\node[box] (a2) at (4.7,0.8) {Replaying the game,\\FEN after every move};
+\node[box] (b1) at (0,-0.35) {Live event\\FEN, move, clocks};
+\node[box] (b2) at (4.7,-0.35) {Removing the move counters\\};
+\node[key] (k) at (9.5,0.22) {Position key\\piece placement, side to move, castling, en passant};
+\draw (a1)--(a2); \draw (a2)--(k); \draw (b1)--(b2); \draw (b2)--(k);
+\end{tikzpicture}
+\end{center}
+
+\textbf{Example key} (after 1.\,e4 e5 2.\,Nf3 Nc6):\\
+{\scriptsize\texttt{r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -}}
+\end{frame}
+
+\begin{frame}{Persona 1: batch questions}
+\tsmall
+\begin{tabularx}{\textwidth}{@{}c Y@{}}
+\toprule
+\# & \textbf{Question}\\
+\midrule
+1 & Percentage of White wins, draws and Black wins by ECO family, split by rating group ($<$1800, 1800--2199, 2200+)\\[1mm]
+2 & Which opening families gained or lost popularity from year to year (share of the games of that year)?\\[1mm]
+3 & The ten most played opening families by year; how stable is the ranking?\\[1mm]
+4 & Average game length by ECO family, result and rating group\\[1mm]
+5 & Share of draws over the years and how it depends on the rating difference\\[1mm]
+6 & Players with the best score with White and Black by opening family (minimum number of games), ranked within the family\\[1mm]
+7 & The longest streaks of consecutive wins by a player, ordered by game date\\[1mm]
+8 & At which ply do games leave known theory (the last position seen in $\ge N$ games), by ECO family?\\[1mm]
+9 & Openings in which players rated 100+ points lower most often beat higher-rated ones\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+\begin{frame}{Persona 2: batch and real-time questions}
+\tsmall
+\begin{tabularx}{\textwidth}{@{}c Y@{}}
+\toprule
+\# & \textbf{Batch question}\\
+\midrule
+10 & Share of wins, draws and losses by remaining clock time and material balance, per time control\\
+\midrule[\heavyrulewidth]
+\# & \textbf{Real-time questions}\\
+\midrule
+1 & How does the player play in time trouble? (time per move, share of captures and checks, low vs.\ normal time)\\[1mm]
+2 & Do they prefer bishops or knights? (share of bishop and knight moves, bishop pair kept or traded)\\[1mm]
+3 & Which pieces do they use most? (moves by piece type and colour)\\[1mm]
+4 & What are their practical winning chances with X time and Y pieces?\\[1mm]
+5 & What is their opening repertoire? (ECO tree by colour, frequency, results)\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+\begin{frame}[shrink=3]{Summary}
+\begin{itemize}
+  \item \textbf{Question:} what does history say, and how does it apply to a game being played live?
+  \item \textbf{Data:} the Lichess PGN archive and the live Lichess API, connected by a normalised FEN key.
+  \item \textbf{Users:} Persona 1 (coach, history, batch processing) and Persona 2 (streamer, current game, real time).
+\end{itemize}
+\vspace{2mm}
+\centering \large Thank you for your attention. Questions?
+\end{frame}
+\end{document}

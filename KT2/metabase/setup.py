@@ -1,6 +1,6 @@
-"""Podešava Metabase: admin nalog, veza ka uslužnoj bazi, kontrolne table za obe persone i početna strana.
+"""Sets up Metabase: the admin account, the connection to the serving database, dashboards for both personas and the start page.
 
-python3 metabase/setup.py [coach|streamer]   (klaster mora da radi; ponovno pokretanje zamenjuje table)
+python3 metabase/setup.py [coach|streamer]   (the cluster must be running; running it again replaces the dashboards)
 """
 import json
 import re
@@ -16,10 +16,10 @@ URL = "http://localhost:3000/api"
 ENV = dict(line.split("=", 1) for line in (Path(__file__).parent.parent / ".env").read_text().split() if "=" in line)
 ADMIN = {"first_name": "Admin", "last_name": "Chess", "email": "admin@chess.local",
          "password": ENV["METABASE_PASSWORD"]}
-BOARD_HOST = "localhost:8090"  # stranica sa šahovskom tablom (servis board), ugrađena u kontrolne table
-# Klik na kolonu postavlja filter: kolona -> filter
+BOARD_HOST = "localhost:8090"  # the page with the chess board (the board service), embedded in the dashboards
+# A click on a column sets a filter: column -> filter
 CLICKS = {"Opening": "opening", "Player": "player"}
-HOME = "Chess: start here"  # početna strana: po jedan ulaz za svaku personu
+HOME = "Chess: start here"  # start page: one entry for each persona
 
 
 def api(method, path, body=None, session=None):
@@ -34,16 +34,16 @@ def api(method, path, body=None, session=None):
 
 
 def virtual(display, **settings):
-    """Kartica bez pitanja: tekst ili ugrađena stranica."""
+    """A card without a question: text or an embedded page."""
     return {"card_id": None, "visualization_settings": {**settings, "virtual_card": {
         "name": None, "display": display, "visualization_settings": {}, "dataset_query": {}, "archived": False}}}
 
 
-NARROW = {"table.column_widths": [95, 200]}  # tri tabele u redu moraju da stanu i na ekran laptopa
+NARROW = {"table.column_widths": [95, 200]}  # three tables in a row must fit on a laptop screen too
 
 
 def start_page(player, ids):
-    """Po jedan ulaz za svaki posao, sa pregledom ispod. Kartice nemaju filtere: igrač je upisan, a neobavezni uslovi izostaju."""
+    """One entry for each job, with a preview below. The cards have no filters: the player is written in, and optional conditions are left out."""
     entries = [
         ("Prepare a lesson", "Coach: player analysis", f"{player}: moves to fix, openings, clock",
          "What to work on", "table", coach.FINDINGS.replace("{{player}}", f"'{player}'"), {**coach.FINDINGS_LOOK, **NARROW}),
@@ -77,27 +77,27 @@ def main():
     existing = {d["name"]: d["id"] for d in api("GET", "/dashboard", session=session) if not d["archived"]}
     top = api("POST", "/dataset", {"type": "native", "database": db, "native": {"query": coach.PLAYERS}}, session)["data"]["rows"]
     if not top:
-        raise SystemExit("nema analize igrača, prvo pokrenuti DAG player_analysis")
+        raise SystemExit("no player analysis, run the player_analysis DAG first")
     default = top[0][0]
 
     everything = coach.DASHBOARDS | streamer.DASHBOARDS
     ids = {title: existing.get(title) or api("POST", "/dashboard", {"name": title}, session)["id"] for title in (*everything, HOME)}
     chosen = {"coach": coach.DASHBOARDS, "streamer": streamer.DASHBOARDS}
     for title, dashboard in ((chosen[sys.argv[1]] if sys.argv[1:] else everything) | {HOME: start_page(default, ids)}).items():
-        # Postojeća tabla zadržava adresu; stara pitanja se uklanjaju tek kada nova rade.
+        # An existing dashboard keeps its address; the old questions are removed only once the new ones work.
         dash = ids[title]
         old = [c["card_id"] for c in api("GET", f"/dashboard/{dash}", session=session)["dashcards"] if c["card_id"]]
         filters = dashboard["filters"]
         parameters = {f: {"id": f, "name": label, "slug": f, "type": "string/=", "sectionId": "string"}
                       for f, label in filters.items()}
-        # Filteri koji uvek imaju vrednost: analiza nema smisla bez igrača, a otvaranja bez rejting grupe.
+        # Filters that always have a value: the analysis makes no sense without a player, nor the openings without a rating group.
         defaults = {"player": default} if title == "Coach: player analysis" else {"rating": coach.LEVEL} if "rating" in filters else {}
         if "rating" in filters:
             parameters["rating"] |= {"default": [coach.LEVEL], "required": True, "values_query_type": "list",
                                      "values_source_type": "static-list", "values_source_config": {"values": coach.LEVELS}}
         cards, tabs = [], [{"id": -1 - t, "name": tab} for t, tab in enumerate(dashboard["tabs"])]
         content = [(-1 - t, *card) for t, tab in enumerate(dashboard["tabs"].values()) for card in tab]
-        if len(tabs) == 1:  # jedna kartica ne traži jezičak
+        if len(tabs) == 1:  # a single tab needs no tab bar
             tabs = []
         for i, (tab, name, display, sql, settings, (col, row, w, h)) in enumerate(content):
             place = {"id": -1 - i, "dashboard_tab_id": tab if tabs else None, "col": col, "row": row, "size_x": w, "size_y": h}
@@ -118,7 +118,7 @@ def main():
             result = api("POST", f"/card/{card}/query", {}, session)
             if result.get("status") != "completed":
                 raise SystemExit(f"{name}: {result.get('error')}")
-            print(f"  {name}: {result['row_count']} redova")
+            print(f"  {name}: {result['row_count']} rows")
             click = {}
             for column, target in CLICKS.items():
                 if target in filters and f'AS "{column}"' in sql:
@@ -127,7 +127,7 @@ def main():
                         "target": {"type": "parameter", "id": target}}}}
                     click = {"column_settings": {f'["name","{column}"]': {"click_behavior": link}}} if display == "table" \
                         else {"click_behavior": link}
-            if sql == coach.PLAYERS:  # spisak za izbor igrača
+            if sql == coach.PLAYERS:  # the list for choosing a player
                 parameters["player"] |= {
                     "default": [default], "required": True, "values_query_type": "list", "values_source_type": "card",
                     "values_source_config": {"card_id": card, "value_field": ["field", "Player", {"base-type": "type/Text"}]}}
@@ -143,13 +143,13 @@ def main():
         print(f"{title}: http://localhost:3000/dashboard/{dash}" + ("#refresh=10" if live else ""))
     for setting, value in (("custom-homepage", True), ("custom-homepage-dashboard", ids[HOME]), ("dismissed-custom-dashboard-toast", True)):
         api("PUT", f"/setting/{setting}", {"value": value}, session)
-    # Obeleživači stoje na vrhu bočne trake, a početna strana je tamo već kao Home
+    # Bookmarks are at the top of the sidebar, and the start page is already there as Home
     marked = {b["item_id"] for b in api("GET", "/bookmark", session=session) if b["type"] == "dashboard"}
     for title in everything:
         if ids[title] not in marked:
             api("POST", f"/bookmark/dashboard/{ids[title]}", {}, session)
     api("PUT", "/bookmark/ordering", {"orderings": [{"type": "dashboard", "item_id": ids[title]} for title in everything]}, session)
-    print(f"Prijava: {ADMIN['email']}, lozinka je METABASE_PASSWORD iz fajla .env")
+    print(f"Login: {ADMIN['email']}, the password is METABASE_PASSWORD from the .env file")
 
 
 if __name__ == "__main__":

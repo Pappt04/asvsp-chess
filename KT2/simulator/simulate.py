@@ -1,4 +1,4 @@
-"""Simulira Lichess arena turnir: svaka partija počinje u svom stvarnom trenutku, a potezi stižu ritmom satova."""
+"""Simulates a Lichess arena tournament: every game starts at its real moment, and moves arrive at the pace of the clocks."""
 import json
 import os
 import time
@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import chess.pgn
 
-BUNDLED = "tournament.pgn"  # napravljen sa extract.py
+BUNDLED = "tournament.pgn"  # made with extract.py
 
 
 def read_games(path):
@@ -21,11 +21,11 @@ def started(game):
 
 
 def game_events(game, t0):
-    """(sekunde od početka turnira, događaj) za jednu partiju."""
+    """(seconds since the tournament started, event) for one game."""
     h = game.headers
     board = game.board()
     base, increment = map(int, h["TimeControl"].split("+"))
-    # Prvi potez se igra bez trošenja vremena. Kada je na satu tada manje, igrač je pre partije prepolovio svoje vreme (berserk).
+    # The first move costs no time. If the clock shows less at that point, the player halved their time before the game (berserk).
     first = [int(node.clock()) for node in list(game.mainline())[:2]] + [base, base]
     state = {
         "event": "start",
@@ -50,7 +50,7 @@ def game_events(game, t0):
     for node in game.mainline():
         side = "white_clock" if board.turn else "black_clock"
         clock = int(node.clock())
-        # Sat posle poteza već sadrži dodatak, pa je razmišljanje = prethodni sat + dodatak - novi sat.
+        # The clock after a move already includes the increment, so thinking time = previous clock + increment - new clock.
         elapsed += max(state[side] + increment - clock, 0)
         state |= {"event": "move", "san": node.san(), "uci": node.move.uci(), "ply": node.ply(), side: clock}
         board.push(node.move)
@@ -71,7 +71,7 @@ def main():
     speed = float(os.environ.get("SPEED", "1"))
     games = read_games(os.environ.get("TOURNAMENT_FILE", BUNDLED))
     events = tournament_events(games)
-    print(f"Turnir {events[0][1]['tournament']}: {len(games)} partija, {len(events)} događaja, brzina {speed}x")
+    print(f"Tournament {events[0][1]['tournament']}: {len(games)} games, {len(events)} events, speed {speed}x")
 
     producer = Producer({"bootstrap.servers": "kafka:9092", "enable.idempotence": True})
     failed = []
@@ -80,7 +80,7 @@ def main():
         if error:
             failed.append(error)
 
-    # Oznaka pokretanja: ponovljen turnir ne sme da se sabira sa prethodnim.
+    # Run label: a repeated tournament must not be added to the previous one.
     run = f"{events[0][1]['tournament']} {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S}"
     begin = time.monotonic()
     for offset, event in events:
@@ -95,7 +95,7 @@ def main():
         )
         producer.poll(0)
     if producer.flush(30) or failed:
-        raise SystemExit(f"Kafka nije primila sve događaje: {failed[:3]}")
+        raise SystemExit(f"Kafka did not receive all events: {failed[:3]}")
 
 
 if __name__ == "__main__":

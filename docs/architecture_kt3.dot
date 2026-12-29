@@ -1,0 +1,54 @@
+// dot -Tpng -Gdpi=130 architecture_kt3.dot -o architecture_kt3.png
+digraph kt3 {
+  rankdir=TB; nodesep=0.35; ranksep=0.55; compound=true; newrank=true;
+  graph [fontname="Liberation Sans", fontsize=13, labelloc=t, label="System architecture (state for KT3): Chess openings, history and live play\nPapp Tamas, E2 25-2026 · everything inside the Docker Compose project \"chess\""];
+  node [shape=box, fontname="Liberation Sans", fontsize=11];
+  edge [fontname="Liberation Sans", fontsize=10];
+
+  arch [label="Lichess archive\nmonthly PGN (.zst)\nJanuary 2018–2026"];
+  tournament [label="Lichess arena tournament\ntournament.pgn"];
+
+  subgraph cluster_orch { label="Airflow 3.3.2 standalone"; style=filled; color="#eeeeee";
+    ingest [label="DAG raw_ingestion (manual)\ncreate_lakehouse, load 9 months,\ncheck > 300 MB"];
+    batch [label="DAG batch_processing\n(started by the loaded archive)"];
+    analysis [label="DAG player_analysis\n(started by batch_processing)"]; }
+  subgraph cluster_batch { label="Spark 4.2.0: master and 2 workers (batch jobs)"; style=filled; color="#dbeafe";
+    transform [label="transform.py"]; curated [label="curated.py"]; questions [label="questions.py\n10 questions"];
+    players [label="players.py\ntime_trouble.py"]; }
+  subgraph cluster_lake { label="HDFS 3.5.0 (2 datanodes) + Delta Lake"; style=filled; color="#fef3c7";
+    raw [label="raw\nlichess_archive\ntournament_events"];
+    tr [label="transformed\ngames, moves"];
+    cur [label="curated\nopening_book, win_odds\nq01 – q10, player_*"]; }
+  { rank=same; players; tournament; }
+  sim [label="Simulator"];
+  kafka [label="Kafka 4.1.1 (KRaft)\ntournament.moves\ntournament.games"];
+  kui [label="Kafka UI"];
+  stream [label="stream.py\nSpark Structured Streaming\nraw messages, events,\n5 stream processors", style=filled, fillcolor="#ffedd5"];
+  subgraph cluster_serv { label="PostgreSQL 17.7 (one server)"; style=filled; color="#dcfce7";
+    serving [label="database serving\nq01 – q10, player_*, live_*"]; meta [label="databases airflow and metabase"]; }
+  board [label="board\nchess board"];
+  mb [label="Metabase\nfour dashboards"];
+
+  arch -> ingest [label="HTTP"];
+  ingest -> raw [label="WebHDFS"];
+  ingest -> batch [label="asset", style=dashed];
+  batch -> analysis [label="asset", style=dashed];
+  batch -> transform [style=dashed, lhead=cluster_batch];
+  analysis -> players [style=dashed];
+  raw -> transform -> tr;
+  tr -> curated -> cur;
+  tr -> questions -> cur;
+  tr -> players -> cur;
+  questions -> serving;
+  players -> serving;
+  tournament -> sim; sim -> kafka [label="JSON"];
+  kafka -> kui;
+  kafka -> stream;
+  stream -> raw [label="raw messages", constraint=false];
+  cur -> stream [label="join with history"];
+  stream -> serving [label="upsert"];
+  serving -> mb;
+  serving -> board;
+  board -> mb [label="embedded", constraint=false];
+  meta -> mb [dir=none, style=dashed];
+}

@@ -105,29 +105,29 @@ import {Markers, MARKER_TYPE} from "./cm-chessboard/src/extensions/markers/Marke
 const $ = id => document.getElementById(id)
 const el = (tag, text = "", cls = "") => Object.assign(document.createElement(tag), {textContent: text, className: cls})
 const START = FEN.start.split(" ").length > 1 ? FEN.start : FEN.start + " w KQkq - 0 1"
-const TYPICAL = 1600  // rejting za predviđanje kada nije poznato ko igra
+const TYPICAL = 1600  // rating for the prediction when the players are unknown
 const ALL = "All ratings"
 const LEVELS = {[ALL]: TYPICAL, "Under 1200": 1100, "1200-1399": 1300, "1400-1599": 1500, "1600-1799": 1700, "1800-1999": 1900,
-                "2000-2199": 2100, "2200 and over": 2300}  // rejting grupa -> rejting za predviđanje
-let level = ALL        // rejting grupa u kartici Openings
+                "2000-2199": 2100, "2200 and over": 2300}  // rating group -> rating for the prediction
+let level = ALL        // rating group in the Openings tab
 const ARROWS = [0, 1, 2].map(i => ({class: "a" + i}))
 const board = new Chessboard($("board"), {
   position: START, assetsUrl: "./cm-chessboard/assets/",
   extensions: [{class: Arrows}, {class: Markers, props: {autoMarkers: null}}],
 })
 
-let exploring = false  // false = partija uživo, true = istraživanje otvaranja; tada je data.moves izabrani niz poteza
+let exploring = false  // false = live game, true = exploring openings; data.moves is then the chosen move sequence
 let rating = TYPICAL
-let levelPinned = false  // grupu bira filter kontrolne table
-let view = null        // kontrolna tabla prikazuje samo jedan deo: live, openings ili player
-let scout = null, color = "white", opened = null  // igrač koji se analizira, njegova boja, njegova otvorena partija
-let list = "fixes", fixes = [], played = [], fix = null  // spisak u kartici Player i izabrani potez za popravku
+let levelPinned = false  // the group is chosen by the dashboard filter
+let view = null        // the dashboard shows only one part: live, openings or player
+let scout = null, color = "white", opened = null  // the player being analysed, their colour, their opened game
+let list = "fixes", fixes = [], played = [], fix = null  // the list in the Player tab and the move chosen for fixing
 let openings = [], family = null, chosen = null
 let games = [], current = null, data = {moves: [], chances: []}
-let follow = true      // dok korisnik ne izabere partiju, prikazuje se najzanimljivija
-let favourite = null   // igrač čije se partije prate
-let ply = null         // null = poslednji potez
-let drawn = ""         // šta je već nacrtano, da osvežavanje ne treperi
+let follow = true      // until the user picks a game, the most interesting one is shown
+let favourite = null   // the player whose games are followed
+let ply = null         // null = the last move
+let drawn = ""         // what is already drawn, so that a refresh does not flicker
 
 const api = async (path, params = {}) => {
   const response = await fetch(`/api/${path}?${new URLSearchParams(params)}`)
@@ -150,7 +150,7 @@ function table(head, rows) {
   t.append(tr, ...rows); return t
 }
 
-function shareRow(name, share, extra, played, onclick, opening) {  // udeo je i dužina senke iza reda
+function shareRow(name, share, extra, played, onclick, opening) {  // the share is also the length of the shadow behind the row
   const first = el("td"), b = el("button", name), tr = el("tr", "", played ? "played" : "")
   b.onclick = onclick; first.append(b)
   if (played) first.append(" played")
@@ -244,7 +244,7 @@ function explore(moves, weak = null) {
   drawList(); draw().catch(fail)
 }
 
-function turnBoard(bottom) {  // uz tablu se okreću i imena
+function turnBoard(bottom) {  // the names turn together with the board
   board.setOrientation(bottom[0])
   $("middle").classList.toggle("turned", bottom === "black")
 }
@@ -338,7 +338,7 @@ async function draw() {
     time.textContent = clock(move?.[color + "_clock"])
     $(color).classList.toggle("turn", turn === color[0])
   }
-  // naziv je poslednji koji je partija do ove pozicije dobila
+  // the name is the last one the game received up to this position
   const opening = data.moves.slice(0, at).findLast(m => m.opening)?.opening
   $("status").textContent = [(!exploring || opened) && (game.result === "*" ? "In progress" : `Finished ${game.result}`),
     opening ?? (exploring && !opened && "Starting position")].filter(Boolean).join(" · ")
@@ -360,7 +360,7 @@ async function draw() {
   const elos = [game.white_elo ?? rating, game.black_elo ?? rating]
   const [elo, opponent_elo] = turn === "w" ? elos : elos.reverse()
   if (!exploring && game.result !== "*" && at === last) { $("next").replaceChildren(); scroll(); return }
-  // poslednji potez uživo: jedan dodatni zahtev za poziciju pre njega, u kojoj je igrao taj potez
+  // the last live move: one extra request for the position before it, where that move was played
   const live = !exploring && at === last && last > 0
   const [next, previous] = await Promise.all([
     api("position", {fen, elo, opponent_elo, ...(scout ? {scout, color} : exploring && {rating: level})}),
@@ -373,23 +373,23 @@ async function draw() {
   }
 }
 
-function scroll() {  // tek kada je ostatak kolone nacrtan, jer od njega zavisi visina spiska
+function scroll() {  // only once the rest of the column is drawn, because the height of the list depends on it
   const list = $("moves"), active = list.querySelector("[aria-current=true]")
   list.scrollTop = active ? active.offsetTop - list.offsetTop - list.clientHeight / 2 : 0
 }
 
-// "Sicilian Defense: Najdorf Variation" -> "Najdorf Variation" kada je partija već u sicilijanskoj odbrani
+// "Sicilian Defense: Najdorf Variation" -> "Najdorf Variation" when the game is already in the Sicilian Defense
 function short(name) {
   const now = data.moves.slice(0, ply ?? data.moves.length).findLast(m => m.opening)?.opening
   const start = now?.split(/[:,]/)[0]
   return start && name.startsWith(start + ":") ? name.slice(start.length + 2) : name
 }
 
-// Koliko je potez bio očekivan: place je mesto u listi, chance procenat
+// How expected the move was: place is its position in the list, chance the percentage
 const verdict = (place, chance) => place === 0 ? "expected" : chance >= 10 ? "a common choice"
   : chance >= 3 ? "unusual" : "a surprise"
 
-// Poslednji odigrani potez prema predviđanju za poziciju pre njega
+// The last move played, according to the prediction for the position before it
 function lastLine(previous, move, elo) {
   const place = previous.predicted.findIndex(m => m.san === move.san), hit = previous.predicted[place]
   $("last").hidden = !hit
@@ -399,7 +399,7 @@ function lastLine(previous, move, elo) {
     `${verdict(place, hit.chance_pct)}, ${hit.chance_pct < 3 ? "only " : ""}${share} of ${Math.round(elo)}-rated players choose it`)
 }
 
-// Potez za popravku: crvena strelica je potez igrača, zelena bolji potez
+// The move to fix: the red arrow is the player's move, the green one the better move
 function drawFix(legal, at) {
   const [mine, better] = [fix.san, fix.better_move].map(san => legal.find(m => m.san === san))
   board.removeArrows()
@@ -413,7 +413,7 @@ function drawFix(legal, at) {
   $("fix").replaceChildren(played, tip, ...(better ? [button] : []))
 }
 
-// Šta bi čovek tog rejtinga najverovatnije odigrao i koliko je odigrani potez bio očekivan
+// What a person of that rating would most likely play, and how expected the played move was
 function predictedMoves(predicted, elo, played, at) {
   if (!predicted.length) return []
   const place = predicted.findIndex(m => m.san === played), hit = predicted[place]
@@ -445,7 +445,7 @@ function pastMoves(moves, level, turn, played, at) {
 }
 
 function drawNext({moves, level, predicted}, elo, turn, played, at) {
-  // U partiji je prvo predviđanje, a pri istraživanju otvaranja istorija; strelice prate prvu tabelu.
+  // In a game the prediction comes first, while exploring openings history does; the arrows follow the first table.
   const history = exploring && !opened && moves.length
   ;(history ? moves : predicted).slice(0, 3).forEach((m, i) => board.addArrow(ARROWS[i], m.uci.slice(0, 2), m.uci.slice(2, 4)))
   const parts = [predictedMoves(predicted, elo, played, at), pastMoves(moves, level, turn, played, at)]
@@ -499,9 +499,9 @@ $("follow").onclick = () => { follow = true; ply = null; current = null; refresh
 const fail = error => { drawn = ""; $("status").textContent = `Could not load data: ${error.message}` }
 const refresh = async () => { if (!exploring) await loadGames().then(loadGame).catch(fail) }
 const loop = async () => { await refresh(); setTimeout(loop, 2000) }
-// Kontrolna tabla otvara jedan deo: ?view=player&player=Papp04, ?view=openings&opening=...&rating=..., ?view=live&player=...
+// The dashboard opens one part: ?view=player&player=Papp04, ?view=openings&opening=...&rating=..., ?view=live&player=...
 const query = new URLSearchParams(location.search)
-const wanted = name => [null, "", "null"].includes(query.get(name)) ? null : query.get(name)  // Metabase šalje null kada filter nije izabran
+const wanted = name => [null, "", "null"].includes(query.get(name)) ? null : query.get(name)  // Metabase sends null when the filter is not chosen
 view = wanted("view")
 if (wanted("rating") in LEVELS) {
   level = $("level").value = wanted("rating"); rating = LEVELS[level]; levelPinned = !!view

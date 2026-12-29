@@ -1,159 +1,161 @@
-# Šahovska otvaranja: istorija i igra uživo
+# Chess openings: history and live play
 
-Projekat iz predmeta Arhitektura sistema velikih skupova podataka · Papp Tamas · E2 25-2026
+Project for the course Architecture of Big Data Systems (ASVSP) · Papp Tamas · E2 25-2026
 
-Sistem poredi dve stvari: šta o otvaranjima i šansama za pobedu govori **arhiva od oko 900.000 online partija** i šta se upravo dešava na **turniru na kom se sve partije prate istovremeno**.
+The system compares two things: what an **archive of about 900,000 online games** says about openings and winning chances, and what is actually happening in a **tournament where all games are followed at the same time**.
 
-**Sadržaj:** [Promena od KT1](#1-šta-se-promenilo-od-kt1) · [Sesija projektovanja](#2-sesija-projektovanja-arhitekture-ads) · [Izbor arhitekture](#3-izbor-arhitekture) · [Dijagram](#4-dijagram-sistema) · [Komponente](#5-komponente-i-njihova-zaduženja) · [Skladište](#6-jezersko-skladište) · [Paketni tok](#7-paketni-tok) · [Tok sa turnira](#8-tok-sa-turnira) · [Pokretanje](#9-pokretanje) · [Šta je urađeno](#10-šta-je-urađeno)
+KT1, KT2 and KT3 are the three checkpoints of the project: specification, architecture and final defense.
+
+**Contents:** [Changes since KT1](#1-what-changed-since-kt1) · [Design session](#2-architecture-design-session-ads) · [Choice of architecture](#3-choice-of-architecture) · [Diagram](#4-system-diagram) · [Components](#5-components-and-their-roles) · [Storage](#6-data-lakehouse) · [Batch path](#7-batch-path) · [Tournament stream](#8-tournament-stream) · [Running it](#9-running-it) · [What is done](#10-what-is-done)
 
 ---
 
-## 1. Šta se promenilo od KT1
+## 1. What changed since KT1
 
 | | KT1 | KT2 |
 |---|---|---|
-| **Drugi skup podataka** | Lichess TV i partije praćenih igrača | Ceo **Lichess arena turnir** |
-| **Obim praćenja** | Pojedinačne partije | Sve partije turnira, veliki broj njih istovremeno |
-| **Način dolaska** | Povezivanje na partije uživo | Simulacija: potezi stižu ritmom pravih satova, ubrzano |
+| **Second dataset** | Lichess TV and the games of followed players | A whole **Lichess arena tournament** |
+| **What is followed** | Individual games | All games of the tournament, many of them at once |
+| **How it arrives** | Connecting to live games | Simulation: moves arrive at the pace of the real clocks, sped up |
 
-Simulacija omogućava da se isti turnir ponovi na odbrani, bez čekanja da se negde igra. Pitanja iz KT1 ostaju ista, samo se sada postavljaju za **svakog učesnika turnira**.
+With a simulation the same tournament can be repeated at the defense, without waiting for one to be played somewhere. The questions from KT1 stay the same, but are now asked for **every participant of the tournament**.
 
-Oba skupa potiču iz Lichess otvorene baze. Istorija su januarske arhive od 2018. do 2026, a tok je jedan arena turnir iz meseca koji se ne učitava u istoriju.
+Both datasets come from the Lichess open database. The history consists of the January archives from 2018 to 2026, and the stream is one arena tournament from a month that is not loaded into the history.
 
 ---
 
-## 2. Sesija projektovanja arhitekture (ADS)
+## 2. Architecture design session (ADS)
 
-Po postupku sa predavanja: prvo pitanja i posledice po arhitekturu, a tek onda tehnologije. Persone su u ulozi zainteresovanih strana.
+The session follows the procedure from the lectures: first the questions and their consequences for the architecture, and only then the technologies. The personas act as the stakeholders.
 
-> Ceo upitnik sa predavanja *01 ASVSP Uvod* (slajdovi 108–116), sa svim pitanjima P1.1–P4.5, otkrivanjem, rezultatom na tabli i vezom odluka [O1]–[O12] sa dijagramom, nalazi se u [predaja/Sesije_Projektovanja.pdf](KT2/predaja/Sesije_Projektovanja.pdf). Ovde je kraća verzija.
+> The full questionnaire from the lecture *01 ASVSP Uvod* (slides 108–116), with all questions Q1.1–Q4.5, the discovery phase, the whiteboard result and the links between decisions [D1]–[D12] and the diagram, is in [submission/design_sessions.pdf](KT2/submission/design_sessions.pdf). This is a shorter version.
 
-### Ko šta traži
+### Who needs what
 
-| Persona | Trenutni problem | Prioritetan cilj |
+| Persona | Current problem | Main goal |
 |---|---|---|
-| 🎓 **Trener** | Ručno poredi baze i knjige otvaranja | Pouzdana istorijska statistika po otvaranju i rejtingu |
-| 🎥 **Strimer** | Nema činjenice o igraču dok partija traje | Podatak na ekranu nekoliko sekundi posle poteza |
+| 🎓 **Coach** | Compares databases and opening books by hand | Reliable historical statistics by opening and rating |
+| 🎥 **Streamer** | Has no facts about a player while the game is running | Data on the screen a few seconds after a move |
 
-### Upitnik
+### Questionnaire
 
-**Okvir projekta**
+**Project scope**
 
-| Pitanje | Odgovor | Posledica po arhitekturu |
+| Question | Answer | Consequence for the architecture |
 |---|---|---|
-| Oblak? | Ne, jedan računar | Sve u Docker kontejnerima |
-| Nova arhitektura ili migracija? | Nova | Nema prelaska sa starog rešenja |
-| Veštine? | Alati sa vežbi | HDFS, Spark, Kafka, Airflow i Metabase |
-| Budžet? | Nula, 16 GB RAM-a | Otvoreni kod i mali broj čvorova |
-| Rok? | KT3, januarsko-februarski rok | Jedan alat za obe vrste obrade |
-| Otvoreni kod i *preview* proizvodi? | Da / ne | Samo stabilne, fiksirane verzije |
+| Cloud? | No, a single computer | Everything in Docker containers |
+| New architecture or migration? | New | No transition from an old solution |
+| Skills? | The tools from the lab exercises | HDFS, Spark, Kafka, Airflow and Metabase |
+| Budget? | Zero, 16 GB of RAM | Open source and a small number of nodes |
+| Deadline? | KT3, the January–February exam period | One tool for both kinds of processing |
+| Open source and *preview* products? | Yes / no | Only stable, pinned versions |
 
-**Podaci**
+**Data**
 
-| Pitanje | Odgovor | Posledica po arhitekturu |
+| Question | Answer | Consequence for the architecture |
 |---|---|---|
-| Nerelacioni podaci? | Da, PGN tekst i JSON | **Potrebno je jezero podataka** |
-| Koliko podataka? | Oko 2 GB, uz mogućnost rasta | Particionisanje po mesecu |
-| Postoje li tokovi? | Da, potezi sa turnira | **Potrebni su Kafka i obrada tokova** |
-| Koliki je dnevni uvoz? | Arhiva jednokratno, turnir desetine hiljada događaja | Dovoljan je jedan Kafka broker |
-| Gde su izvori? | Na internetu | Uvlačenje preko HTTP-a |
-| Da li je premeštanje problem? | Da, mesečni fajlovi imaju desetine GB | Prenos se prekida posle *N* partija |
+| Non-relational data? | Yes, PGN text and JSON | **A data lake is needed** |
+| How much data? | About 2 GB, with room to grow | Partitioning by month |
+| Are there streams? | Yes, the moves of the tournament | **Kafka and stream processing are needed** |
+| How much is imported daily? | The archive once, the tournament tens of thousands of events | One Kafka broker is enough |
+| Where are the sources? | On the internet | Ingestion over HTTP |
+| Is moving the data a problem? | Yes, the monthly files are tens of GB | The transfer stops after *N* games |
 
-**Upotreba**
+**Usage**
 
-| Pitanje | Odgovor | Posledica po arhitekturu |
+| Question | Answer | Consequence for the architecture |
 |---|---|---|
-| Kontrolne table ili direktni upiti? | Kontrolne table | **Gotovi rezultati u relacionoj bazi** |
-| Paketni ili interaktivni upiti? | Teški paketni, laki interaktivni | Spark računa, PostgreSQL služi |
-| Koliko brzo? | Turnir: sekunde. Istorija: minuti | Zaseban put za podatke u realnom vremenu |
-| Mašinsko učenje? | Ne | Bez dodatnih komponenti |
-| Broj korisnika? | Jedan do dva | Bez replikacije uslužnog sloja |
-| Veštine korisnika? | Nisu tehnička lica | BI alat umesto SQL-a |
+| Dashboards or ad hoc queries? | Dashboards | **Finished results in a relational database** |
+| Batch or interactive queries? | Heavy batch, light interactive | Spark computes, PostgreSQL serves |
+| How fast? | Tournament: seconds. History: minutes | A separate path for real-time data |
+| Machine learning? | No | No extra components |
+| Number of users? | One or two | No replication of the serving layer |
+| User skills? | Not technical people | A BI tool instead of SQL |
 
-**Zahtevi i ograničenja**
+**Requirements and constraints**
 
-| Pitanje | Odgovor | Posledica po arhitekturu |
+| Question | Answer | Consequence for the architecture |
 |---|---|---|
-| Visoka dostupnost? | Ne | Jedan *namenode* i jedan broker |
-| Oporavak od otkaza? | Arhiva se ponovo preuzima, turnir ponavlja | Dve HDFS kopije, bez rezervnih kopija |
-| Pristup 24/7? | Ne, samo tokom rada | Klaster se pali po potrebi |
-| Bezbednost i lični podaci? | Javna imena i rejtinzi | Portovi dostupni samo sa `localhost` |
-| Matični podaci (MDM)? | Ne | Igrači iz dva izvora se ne spajaju po imenu |
-| Trenutni izazovi: performanse, skaliranje, skladištenje, konkurentnost, vreme upita? | Arhiva je prevelika za ručnu obradu, a upiti nad celim PGN-om traju predugo | Paralelna obrada (Spark), particionisanje po mesecu, gotovi rezultati za kontrolne table |
+| High availability? | No | One *namenode* and one broker |
+| Recovery from failure? | The archive is downloaded again, the tournament is repeated | Two HDFS copies, no backups |
+| 24/7 access? | No, only while in use | The cluster is started when needed |
+| Security and personal data? | Public names and ratings | Ports reachable only from `localhost` |
+| Master data (MDM)? | No | Players from the two sources are not joined by name |
+| Current challenges: performance, scaling, storage, concurrency, query time? | The archive is too large to process by hand, and queries over the whole PGN take too long | Parallel processing (Spark), partitioning by month, finished results for the dashboards |
 
-### Zaključak sesije
+### Conclusion of the session
 
-**Izbor najviše sužavaju tri odgovora:** sirov tekst i JSON traže jezero, potezi uživo traže obradu toka, a spajanje toka sa istorijom traži da obe obrade čitaju iste tabele.
+**Three answers narrow the choice the most:** raw text and JSON need a lake, live moves need stream processing, and joining the stream with history needs both kinds of processing to read the same tables.
 
-**Pitanja bez sigurnog odgovora i ko ga daje:**
+**Questions without a certain answer, and who can give it:**
 
-| Pitanje | Ko daje odgovor |
+| Question | Who answers |
 |---|---|
-| Koliko brzo strimer mora da dobije podatak? Procena je nekoliko sekundi. | Strimer, posle probe na turniru |
-| Koliko istovremenih korisnika ima na vrhuncu? | Strimer, prema broju saradnika na prenosu |
-| Da li istorija i tok važe kao različiti izvori, pošto oba potiču iz Lichess otvorene baze? | Odobreno od strane profesora: oba skupa se prihvataju (PGN fajlovi i JSON tok) |
-| Da li je uzorak od 100.000 partija mesečno dovoljan? | Trener, posle prvih rezultata |
+| How quickly must the streamer get the data? The estimate is a few seconds. | The streamer, after a trial on a tournament |
+| How many simultaneous users are there at the peak? | The streamer, based on the number of people working on the broadcast |
+| Do history and stream count as different sources, since both come from the Lichess open database? | Approved by the professor: both datasets are accepted (PGN files and a JSON stream) |
+| Is a sample of 100,000 games per month enough? | The coach, after the first results |
 
-**Teme za kasnije:**
+**Topics for later:**
 
-- Da li šanse iz partija svih kontrola vremena važe za turnirske partije? Zato se poredi **udeo preostalog vremena**, a ne broj sekundi. Rezultat se i tada tumači oprezno.
+- Do chances computed from games of all time controls hold for tournament games? This is why the **share of remaining time** is compared, not the number of seconds. Even so, the result is read with care.
 
 ---
 
-## 3. Izbor arhitekture
+## 3. Choice of architecture
 
-> **Organizacija podataka:** jezersko skladište sa medaljonskom arhitekturom
-> **Obrazac obrade:** Lambda
+> **Data organisation:** a data lakehouse with the medallion architecture
+> **Processing pattern:** Lambda
 
-| Mogućnost | Odluka | Zašto |
+| Option | Decision | Why |
 |---|:---:|---|
-| Relaciono skladište | ❌ | Traži šemu pre upisa, a izvori su PGN i JSON |
-| Obično jezero podataka | ❌ | Nema transakcija, a tok i paketni poslovi rade istovremeno |
-| **Jezersko skladište** | ✅ | Sirovi fajlovi i pouzdane tabele na jednom mestu |
-| Savremeno skladište (MDW) | ❌ | Jezero i skladište su dva sistema za održavanje |
-| Mreža podatkovnih proizvoda | ❌ | Rešava problem više timova i domena, a ovde postoji jedan |
+| Relational warehouse | ❌ | Needs a schema before writing, and the sources are PGN and JSON |
+| Plain data lake | ❌ | No transactions, while stream and batch jobs run at the same time |
+| **Data lakehouse** | ✅ | Raw files and reliable tables in one place |
+| Modern data warehouse (MDW) | ❌ | A lake and a warehouse are two systems to maintain |
+| Data mesh | ❌ | Solves a problem of many teams and domains, and here there is one |
 
-**Zašto Lambda, a ne Kappa?** Kappa sve posmatra kao tok i istoriju ponavlja iz dnevnika. Arhiva je, međutim, skup statičnih fajlova, pa bi njeno propuštanje kroz Kafku samo dodalo korak. Poznata mana arhitekture Lambda, ista logika napisana dva puta, ovde je mala: paketni sloj računa istoriju, a brzi sloj je samo **čita**.
+**Why Lambda and not Kappa?** Kappa treats everything as a stream and replays history from a log. The archive, however, is a set of static files, so sending it through Kafka would only add a step. The known drawback of Lambda, the same logic written twice, is small here: the batch layer computes the history, and the speed layer only **reads** it.
 
-| Sloj Lambda arhitekture | U ovom sistemu |
+| Layer of the Lambda architecture | In this system |
 |---|---|
-| Paketni sloj | Spark poslovi nad arhivom |
-| Sloj za obradu u realnom vremenu | Spark Structured Streaming nad potezima |
-| Uslužni sloj | PostgreSQL baza `serving` |
+| Batch layer | Spark jobs over the archive |
+| Speed layer | Spark Structured Streaming over the moves |
+| Serving layer | The PostgreSQL database `serving` |
 
 ---
 
-## 4. Dijagram sistema
+## 4. System diagram
 
-Dijagram trenutnog stanja (KT3): [docs/Dijagram_Arhitekture_KT3.png](docs/Dijagram_Arhitekture_KT3.png).
+Diagram of the current state (KT3): [docs/architecture_kt3.png](docs/architecture_kt3.png).
 
 ```mermaid
 flowchart TB
-    A["🗃️ <b>Lichess arhiva</b><br/>istorija, PGN fajlovi"]
-    B["🏆 <b>Lichess arena turnir</b>"]
+    A["🗃️ <b>Lichess archive</b><br/>history, PGN files"]
+    B["🏆 <b>Lichess arena tournament</b>"]
 
-    AF["<b>Airflow</b><br/>učitavanje i raspored"]
-    SIM["<b>Simulator turnira</b><br/>mnogo partija istovremeno"]
+    AF["<b>Airflow</b><br/>ingestion and scheduling"]
+    SIM["<b>Tournament simulator</b><br/>many games at once"]
     K["<b>Kafka</b><br/>tournament.moves<br/>tournament.games"]
 
-    subgraph LAKE["🗄️ Jezersko skladište: HDFS + Delta Lake"]
-        R["🥉 <b>Sirova zona</b>"]
-        T["🥈 <b>Zona transformacija</b>"]
-        C["🥇 <b>Curated zona</b>"]
+    subgraph LAKE["🗄️ Data lakehouse: HDFS + Delta Lake"]
+        R["🥉 <b>Raw zone</b>"]
+        T["🥈 <b>Transformation zone</b>"]
+        C["🥇 <b>Curated zone</b>"]
         R -- "Spark" --> T
         T -- "Spark" --> C
     end
 
-    SS["⚡ <b>Spark Structured Streaming</b><br/>obrada toka"]
-    PG[("<b>PostgreSQL</b><br/>uslužna baza")]
-    MB["📊 <b>Metabase</b><br/>trener i strimer"]
+    SS["⚡ <b>Spark Structured Streaming</b><br/>stream processing"]
+    PG[("<b>PostgreSQL</b><br/>serving database")]
+    MB["📊 <b>Metabase</b><br/>coach and streamer"]
 
     A --> AF --> R
     B --> SIM --> K --> SS
-    SS -- "sirove poruke" --> R
-    C -. "spajanje toka<br/>sa istorijom" .-> SS
-    C -- "istorija" --> PG
-    SS -- "turnir" --> PG
+    SS -- "raw messages" --> R
+    C -. "join of the stream<br/>with history" .-> SS
+    C -- "history" --> PG
+    SS -- "tournament" --> PG
     PG --> MB
 
     classDef batch fill:#dbeafe,stroke:#2f5d8a,color:#1b2a3a
@@ -165,72 +167,72 @@ flowchart TB
     style LAKE fill:transparent,stroke:#2f5d8a
 ```
 
-🟦 **Istorija** ide sporijim putem, ali obrađuje sve. 🟧 **Turnir** donosi malo podataka, ali rezultat stiže za nekoliko sekundi. 🟩 Korisnik vidi oba. Putevi se sreću na isprekidanoj liniji, gde se pozicija sa turnira traži u knjizi otvaranja.
+🟦 **History** takes the slower path but processes everything. 🟧 **The tournament** brings little data, but the result arrives within seconds. 🟩 The user sees both. The paths meet at the dashed line, where a position from the tournament is looked up in the opening book.
 
 ---
 
-## 5. Komponente i njihova zaduženja
+## 5. Components and their roles
 
-Verzije su iste kao na vežbama.
+The versions are the same as in the lab exercises.
 
-| Komponenta | Docker slika | Zaduženje | Zašto baš ona |
+| Component | Docker image | Role | Why this one |
 |---|---|---|---|
-| **HDFS** | `apache/hadoop:3.5.0` | Čuva sve tri zone | Deli velike fajlove na blokove koje Spark čita paralelno |
-| **Delta Lake** | biblioteka u Spark slici | Transakcije i šema nad Parquet fajlovima | Tok i paketni posao bezbedno rade nad istim tabelama |
-| **Spark** | `apache/spark:4.2.0-java17` | Paketna obrada i obrada toka | Jedan alat i jedan API za oba sloja |
-| **Kafka** | `apache/kafka:4.1.1` | Prima poteze i čuva njihov redosled po partiji | Razdvaja simulator od obrade, pa poruke preživljavaju zastoj |
-| **Kafka UI** | `provectuslabs/kafka-ui:v0.7.2` | Pregled tema i poruka | Tok se vidi bez komandne linije |
-| **Simulator** | `python:3.11-slim-bullseye` | Pušta partije turnira kao da se igraju | Ponovljiv prikaz toka |
-| **Airflow** | `apache/airflow:3.3.2-python3.10` | Pokreće učitavanje i paketne poslove | Redosled, ponovni pokušaji i pregled izvršavanja |
-| **PostgreSQL** | `postgres:17.7` | Uslužna baza `serving`; na istom serveru su i baze sa metapodacima Airflow-a i Metabase-a | Rezultati su mali i agregirani, a Metabase ga direktno podržava |
-| **Metabase** | `metabase/metabase:v0.65.2.2` | Kontrolne table za obe persone | Ne traži znanje SQL-a |
-| **Tema** (`metabase-theme`) | `nginx:1.29-alpine` | Posreduje do Metabase-a i dodaje mu `theme.css` | Besplatna verzija Metabase-a nema podešavanje izgleda |
-| **Tabla** (`board`) | `chess-board` | Prikaz partija uživo i istraživanje otvaranja, ugrađen u obe kontrolne table | Metabase nema prikaz šahovske table; servis samo čita bazu `serving` |
+| **HDFS** | `apache/hadoop:3.5.0` | Stores all three zones | Splits large files into blocks that Spark reads in parallel |
+| **Delta Lake** | a library in the Spark image | Transactions and a schema over Parquet files | Stream and batch jobs can safely work on the same tables |
+| **Spark** | `apache/spark:4.2.0-java17` | Batch and stream processing | One tool and one API for both layers |
+| **Kafka** | `apache/kafka:4.1.1` | Receives the moves and keeps their order within a game | Separates the simulator from the processing, so messages survive an outage |
+| **Kafka UI** | `provectuslabs/kafka-ui:v0.7.2` | View of topics and messages | The stream is visible without the command line |
+| **Simulator** | `python:3.11-slim-bullseye` | Plays the tournament games as if they were live | A repeatable stream |
+| **Airflow** | `apache/airflow:3.3.2-python3.10` | Starts ingestion and the batch jobs | Ordering, retries and an overview of the runs |
+| **PostgreSQL** | `postgres:17.7` | The serving database `serving`; the metadata databases of Airflow and Metabase are on the same server | The results are small and aggregated, and Metabase supports it directly |
+| **Metabase** | `metabase/metabase:v0.65.2.2` | Dashboards for both personas | Needs no knowledge of SQL |
+| **Theme** (`metabase-theme`) | `nginx:1.29-alpine` | Proxy in front of Metabase that adds `theme.css` | The free version of Metabase has no appearance settings |
+| **Board** (`board`) | `chess-board` | Display of live games and exploration of openings, embedded in the dashboards | Metabase cannot show a chess board; the service only reads the `serving` database |
 
 <details>
-<summary><b>Šta je sa vežbi izostavljeno ili pojednostavljeno</b></summary>
+<summary><b>What was left out or simplified compared with the lab exercises</b></summary>
 
-| Sa vežbi | Ovde | Razlog |
+| In the exercises | Here | Reason |
 |---|---|---|
-| Hive i Hue | Nema ih | Delta tabele čuvaju sopstvenu šemu, a upite izvršava Spark |
-| YARN | Spark Standalone | Spark je jedini korisnik klastera |
-| Dva Kafka brokera | Jedan | Desetine hiljada poruka po turniru, mali protok |
-| Airflow sa Celery i Redis | `airflow standalone` | Na jednom računaru nema udaljenih radnika |
+| Hive and Hue | Not used | Delta tables keep their own schema, and Spark runs the queries |
+| YARN | Spark Standalone | Spark is the only user of the cluster |
+| Two Kafka brokers | One | Tens of thousands of messages per tournament, a low rate |
+| Airflow with Celery and Redis | `airflow standalone` | A single computer has no remote workers |
 
 </details>
 
 ---
 
-## 6. Jezersko skladište
+## 6. Data lakehouse
 
 ```text
 hdfs://namenode:9000/lake
-├── raw/                        🥉 podaci onakvi kakvi su stigli
+├── raw/                        🥉 data exactly as it arrived
 │   ├── lichess_archive/month=2018-01/games.pgn
 │   └── tournament_events/
-├── transformed/                🥈 očišćeno i tipizirano
-│   ├── games/                  (particija: month)
-│   └── moves/                  (particija: month)
-├── curated/                    🥇 spremno za upotrebu
+├── transformed/                🥈 cleaned and typed
+│   ├── games/                  (partition: month)
+│   └── moves/                  (partition: month)
+├── curated/                    🥇 ready to use
 │   ├── opening_book/
 │   └── win_odds/
-└── _checkpoints/               dokle je stigla obrada toka
+└── _checkpoints/               how far stream processing has got
 ```
 
-| Zona | Pravilo | Tabela | Jedan red je |
+| Zone | Rule | Table | One row is |
 |---|---|---|---|
-| 🥉 **Sirova** | Samo se dodaje, ništa se ne menja | `lichess_archive` | linija PGN teksta |
-| | | `tournament_events` | poruka iz Kafke, sa particijom i pozicijom |
-| 🥈 **Transformacije** | Uvek može ponovo da se izračuna iz sirove | `games` | partija: igrači, rejting, ECO, rezultat |
-| | | `moves` | potez: pozicija, sat, materijal |
-| 🥇 **Curated** | Oblikovana prema pitanjima | `opening_book` | pozicija: broj partija i ishodi |
-| | | `win_odds` | vreme i materijal: broj pobeda, remija i poraza |
+| 🥉 **Raw** | Only appended to, nothing is changed | `lichess_archive` | a line of PGN text |
+| | | `tournament_events` | a Kafka message, with its partition and offset |
+| 🥈 **Transformation** | Can always be recomputed from raw | `games` | a game: players, ratings, ECO, result |
+| | | `moves` | a move: position, clock, material |
+| 🥇 **Curated** | Shaped by the questions | `opening_book` | a position: number of games and outcomes |
+| | | `win_odds` | time and material: number of wins, draws and losses |
 
-Odgovori na deset paketnih pitanja su takođe tabele u curated zoni (`q01_results_by_opening` do `q10_clock_and_material`), a kopije su im u PostgreSQL-u.
+The answers to the ten batch questions are also tables in the curated zone (`q01_results_by_opening` to `q10_clock_and_material`), with copies in PostgreSQL.
 
-### Ključ koji povezuje dva sveta
+### The key that connects the two worlds
 
-Ista pozicija se prepoznaje po prva četiri polja FEN zapisa. Brojači poteza se uklanjaju, jer do iste pozicije može da se stigne različitim putem.
+The same position is recognised by the first four fields of the FEN record. The move counters are removed, because the same position can be reached in different ways.
 
 ```text
 FEN:            r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3
@@ -239,59 +241,59 @@ position_key:   r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -
 
 ---
 
-## 7. Paketni tok
+## 7. Batch path
 
 ```mermaid
 flowchart LR
-    S(["🕐 Airflow DAG<br/>raw_ingestion"]) --> A["Kreiraj<br/>Delta tabele"]
-    A --> B["Učitaj 9 meseci<br/>najviše 3 istovremeno"]
-    B --> C{"Više od<br/>300 MB?"}
-    C -- da --> D(["✅ Sirova zona spremna"])
-    C -- ne --> E(["❌ DAG prijavljuje grešku"])
+    S(["🕐 Airflow DAG<br/>raw_ingestion"]) --> A["Create the<br/>Delta tables"]
+    A --> B["Load 9 months<br/>at most 3 at a time"]
+    B --> C{"More than<br/>300 MB?"}
+    C -- yes --> D(["✅ Raw zone ready"])
+    C -- no --> E(["❌ The DAG reports an error"])
 ```
 
-- **Ručni početak.** DAG se pokreće dugmetom u Airflow-u, pa podizanje sistema ne učitava podatke (kao što se traži na odbrani KT2).
-- **Koji podaci.** Januar svake godine od 2018. do 2026, po 100.000 partija, ukupno oko 2 GB. Arhiva sadrži vreme na satu tek od aprila 2017, zato se ne ide dalje u prošlost.
-- **Bez lokalnih kopija.** Fajl se raspakuje u hodu, upisuje u HDFS i prekida posle zadatog broja partija.
-- **Bezbedno ponavljanje.** Fajl dobija konačno ime tek kada je ceo. Već učitani meseci se preskaču.
+- **Manual start.** The DAG is started with a button in Airflow, so bringing the system up does not load any data (as required at the KT2 defense).
+- **Which data.** January of every year from 2018 to 2026, 100,000 games each, about 2 GB in total. The archive has clock times only since April 2017, so it does not go further back.
+- **No local copies.** The file is decompressed on the fly, written to HDFS and cut off after the given number of games.
+- **Safe to repeat.** A file gets its final name only once it is complete. Months already loaded are skipped.
 
-Kada se arhiva učita, Airflow sam pokreće drugi DAG, `batch_processing`, a kada on napravi sve tabele, i treći, `player_analysis` (odeljak 9):
+When the archive is loaded, Airflow starts the second DAG, `batch_processing`, by itself, and once that has built all its tables, the third one, `player_analysis` (section 9):
 
-| Zadatak | Posao | Rezultat |
+| Task | Job | Result |
 |---|---|---|
-| `transform` (9 puta) | `transform.py` | PGN jednog meseca postaje redovi u tabelama `games` i `moves`. Svaka partija se odigrava pomoću biblioteke `chess`, a posao proverava da se broj poteza u obe tabele slaže |
-| `curated` | `curated.py` | `opening_book` i `win_odds`, dve tabele sa kojima se spaja tok |
-| `questions` (10 puta) | `questions.py` | Po jedna tabela za svako pitanje, u curated zoni i u PostgreSQL-u |
-| `questions` (još 2 puta) | `questions.py` | `opening_variations` (varijante unutar otvaranja) i `next_moves` (šta se u poziciji igralo i sa kojim ishodom), za prikaz table |
+| `transform` (9 times) | `transform.py` | The PGN of one month becomes rows in the tables `games` and `moves`. Every game is replayed with the `chess` library, and the job checks that the number of moves matches in both tables |
+| `curated` | `curated.py` | `opening_book` and `win_odds`, the two tables the stream is joined with |
+| `questions` (10 times) | `questions.py` | One table per question, in the curated zone and in PostgreSQL |
+| `questions` (2 more times) | `questions.py` | `opening_variations` (variations inside an opening) and `next_moves` (what was played in a position and with what outcome), for the board |
 
-Obrada je ponovljiva: isti podaci daju iste rezultate. Zato rangiranja imaju i dodatni kriterijum za jednake vrednosti, a memorija programa Stockfish se prazni pre svake pozicije.
+Processing is repeatable: the same data gives the same results. For this reason rankings have an extra criterion for ties, and the memory of the Stockfish engine is cleared before every position.
 
-> ⚠️ **Ograničenje:** prvih 100.000 partija u mesecu nije slučajan uzorak, već početak prvog dana u mesecu. Uzorak se povećava promenljivom `GAMES_PER_MONTH`.
+> ⚠️ **Limitation:** the first 100,000 games of a month are not a random sample but the start of the first day of the month. The sample is enlarged with the `GAMES_PER_MONTH` variable.
 
-### Pitanja za paketnu obradu i window funkcije
+### Batch questions and window functions
 
-Analitičke window funkcije koristi **8 od 10 pitanja**. Kod **5** njih (⭐) window funkcija nije poslednji korak: na njen rezultat se primenjuje još jedna window funkcija ili spajanje.
+**8 of the 10 questions** use analytical window functions. In **5** of them (⭐) the window function is not the last step: another window function or a join is applied to its result.
 
-| # | Pitanje | Window funkcija | Kako |
+| # | Question | Window function | How |
 |:---:|---|---|---|
-| 1 | Procenat pobeda, remija i poraza po ECO porodici i rejting grupi | `RANK` | Porodice se rangiraju po rezultatu belog unutar rejting grupe |
-| 2 ⭐ | Koje porodice otvaranja dobijaju ili gube popularnost iz godine u godinu? | `SUM OVER`, pa `LAG` | Udeo porodice u godini, pa promena u odnosu na prethodnu godinu |
-| 3 ⭐ | Deset najigranijih porodica po godini i stabilnost rang liste | `DENSE_RANK`, pa `LAG` | Rang u godini, pa pomeraj ranga u odnosu na prethodnu godinu |
-| 4 | Prosečna dužina partije po ECO porodici, rezultatu i rejting grupi | ne | Obična agregacija |
-| 5 | Udeo remija kroz godine i zavisnost od razlike u rejtingu | `AVG OVER` | Klizni prosek kroz tri godine, po grupi razlike u rejtingu |
-| 6 | Igrači sa najboljim rezultatom belim i crnim po porodici otvaranja | `ROW_NUMBER` | Najboljih deset po porodici i boji, po donjoj granici Vilsonovog intervala, pa mali broj partija ne daje prednost |
-| 7 ⭐ | Najduži nizovi uzastopnih pobeda | `ROW_NUMBER`, razlika dva niza | „Ostrva”: svaki niz pobeda dobija svoju oznaku, pa se meri dužina |
-| 8 ⭐ | Na kom polupotezu partije napuštaju poznatu teoriju? | `COUNT OVER`, pa `MAX OVER` | Broj partija sa istom pozicijom, pa poslednji polupotez iznad praga *N* |
-| 9 | Otvaranja u kojima slabiji igrač najčešće pobeđuje | ne | Uslovna agregacija |
-| 10 ⭐ | Ishod partije prema preostalom vremenu i materijalu, po kontroli vremena | `LAG`, pa `NTILE` | Vreme potrošeno po potezu, pa podela preostalog vremena na decile |
+| 1 | Percentage of wins, draws and losses by ECO family and rating group | `RANK` | Families are ranked by White's score within the rating group |
+| 2 ⭐ | Which opening families gain or lose popularity from year to year? | `SUM OVER`, then `LAG` | Share of the family in the year, then the change from the previous year |
+| 3 ⭐ | The ten most played families by year and the stability of the ranking | `DENSE_RANK`, then `LAG` | Rank in the year, then how far it moved from the previous year |
+| 4 | Average game length by ECO family, result and rating group | none | Plain aggregation |
+| 5 | Share of draws over the years and how it depends on the rating difference | `AVG OVER` | Three-year moving average, by rating-difference group |
+| 6 | Players with the best score with White and with Black by opening family | `ROW_NUMBER` | The top ten by family and colour, by the lower bound of the Wilson interval, so a small number of games gives no advantage |
+| 7 ⭐ | The longest streaks of consecutive wins | `ROW_NUMBER`, difference of two sequences | "Islands": every winning streak gets its own label, then its length is measured |
+| 8 ⭐ | At which ply do games leave known theory? | `COUNT OVER`, then `MAX OVER` | Number of games with the same position, then the last ply above the threshold *N* |
+| 9 | Openings in which the weaker player wins most often | none | Conditional aggregation |
+| 10 ⭐ | Outcome of the game by remaining time and material, per time control | `LAG`, then `NTILE` | Time spent per move, then the remaining time split into deciles |
 
-Prag *N* za teoriju (pitanje 8) je 50 partija.
+The theory threshold *N* (question 8) is 50 games.
 
-**Rejting grupe.** Rezultat svakog pitanja je izračunat posebno za svaku rejting grupu (ispod 1200, zatim po 200 poena, i 2200 i više) i za sve igrače zajedno, u koloni `rating_band`. Igrač zato vidi šta igraju njemu ravni, a ne samo prosek cele arhive. Trener grupu bira filterom na tabli „Coach: opening history“, a prikaz table na stranici *Explore*.
+**Rating groups.** The result of every question is computed separately for each rating group (below 1200, then in steps of 200 points, and 2200 and over) and for all players together, in the column `rating_band`. A player therefore sees what their peers play, not only the average of the whole archive. The coach chooses the group with a filter on the "Coach: opening history" dashboard, and the board follows it on the *Explore* tab.
 
 ---
 
-## 8. Tok sa turnira
+## 8. Tournament stream
 
 ```mermaid
 sequenceDiagram
@@ -301,41 +303,41 @@ sequenceDiagram
     participant H as HDFS
     participant D as PostgreSQL
 
-    Note over S: čita tournament.pgn
-    loop sve partije turnira, mnoge istovremeno
-        S->>K: početak partije
-        S->>K: potezi, ritmom pravih satova
-        S->>K: kraj partije i rezultat
+    Note over S: reads tournament.pgn
+    loop all games of the tournament, many at once
+        S->>K: start of the game
+        S->>K: moves, at the pace of the real clocks
+        S->>K: end of the game and the result
     end
-    P->>K: čitaj nove poruke
-    P->>H: sirove poruke, na 30 s
-    P->>D: stanje tabli, na 2 s
+    P->>K: read new messages
+    P->>H: raw messages, every 30 s
+    P->>D: state of the boards, every 2 s
 ```
 
-**Kako vreme teče.** Svaka partija počinje u svom stvarnom trenutku, a simulator iz zapisa na satu računa koliko je igrač razmišljao i toliko čeka pre slanja poteza, podeljeno brzinom. Igrač u areni sme da prepolovi svoje vreme pre prvog poteza (*berserk*), i to se ne računa kao razmišljanje. Uz podrazumevanih `SPEED=1` turnir traje koliko i u stvarnosti, a uz `SPEED=60` šezdeset puta kraće.
+**How time passes.** Every game starts at its real moment. From the recorded clock times the simulator works out how long the player was thinking and waits that long before sending the move, divided by the speed. An arena player may halve their time before the first move (*berserk*), and this does not count as thinking. With the default `SPEED=1` the tournament lasts as long as it did in reality, and with `SPEED=60` it is sixty times shorter.
 
-**Odakle turnir.** Sačuvan je u `simulator/tournament.pgn`. Skripta `extract.py` ga je izdvojila iz mesečne Lichess arhive, pa simulatoru ne treba internet.
+**Where the tournament comes from.** It is stored in `simulator/tournament.pgn`. The script `extract.py` took it out of a monthly Lichess archive, so the simulator does not need the internet.
 
-| Kafka tema | Događaji | Particije | Ključ |
+| Kafka topic | Events | Partitions | Key |
 |---|---|:---:|---|
-| `tournament.moves` | potezi | 4 | `game_id` |
-| `tournament.games` | početak i kraj partije | 4 | `game_id` |
+| `tournament.moves` | moves | 4 | `game_id` |
+| `tournament.games` | start and end of a game | 4 | `game_id` |
 
-Ključ `game_id` šalje sve poteze jedne partije u istu particiju, pa njihov redosled ostaje očuvan.
+The key `game_id` sends all moves of a game to the same partition, so their order is preserved.
 
 <details>
-<summary><b>Primer poruke</b></summary>
+<summary><b>Example message</b></summary>
 
-Četvrti polupotez jedne partije:
+The fourth ply of a game:
 
 ```json
 {
   "event": "move",
-  "tournament": "<oznaka turnira> 2026-12-18 10:00:00",
-  "game_id": "<oznaka partije>",
+  "tournament": "<tournament id> 2026-12-18 10:00:00",
+  "game_id": "<game id>",
   "time_control": "600+0",
-  "white": "igrac_beli",
-  "black": "igrac_crni",
+  "white": "white_player",
+  "black": "black_player",
   "white_elo": 1497,
   "black_elo": 1511,
   "ply": 4,
@@ -351,104 +353,104 @@ Ključ `game_id` šalje sve poteze jedne partije u istu particiju, pa njihov red
 
 </details>
 
-### Pet obrada toka (`stream.py`)
+### Five stream processors (`stream.py`)
 
-| # | Pitanje, za svakog učesnika | Obrada | Tabela |
+| # | Question, for every participant | Processing | Table |
 |:---:|---|---|---|
-| 1 | Kako igra u vremenskoj nuždi? | Klizni prozor od 5 minuta na svaki minut: vreme po potezu, uzimanja i šahovi, posebno ispod 10% vremena | `live_time_pressure` |
-| 2 | Da li više voli lovce ili skakače? | Agregacija poteza lovcem i skakačem, i poteza sa oba lovca | `live_minor_pieces` |
-| 3 | Koje figure najviše koristi? | Agregacija po figuri i boji, u uzastopnim prozorima od 5 minuta | `live_pieces` |
-| 4 | Kolike su mu šanse sa ovim vremenom i materijalom? | Spajanje toka sa istorijom, tabela `win_odds` | `live_chances` |
-| 5 | Kakav mu je repertoar otvaranja? | Spajanje toka sa istorijom (`opening_book`), pa spajanje dva toka: poteza i kraja partije | `live_repertoire` |
+| 1 | How do they play in time trouble? | Sliding window of 5 minutes every minute: time per move, captures and checks, separately below 10% of the time | `live_time_pressure` |
+| 2 | Do they prefer bishops or knights? | Aggregation of bishop and knight moves, and of moves made with both bishops on the board | `live_minor_pieces` |
+| 3 | Which pieces do they use most? | Aggregation by piece and colour, in consecutive windows of 5 minutes | `live_pieces` |
+| 4 | What are their chances with this time and material? | Join of the stream with history, table `win_odds` | `live_chances` |
+| 5 | What is their opening repertoire? | Join of the stream with history (`opening_book`), then a join of two streams: moves and ends of games | `live_repertoire` |
 
-Rezultati se upisuju kao *upsert* po primarnom ključu, pa ponovljen mikro-paket ne menja rezultat. Svako pokretanje simulatora ima svoju oznaku, a kontrolna tabla prikazuje poslednje.
+Results are written as an *upsert* by primary key, so a repeated micro-batch does not change the result. Every run of the simulator has its own label, and the dashboard shows the latest one.
 
-> **Napomena:** prozori se mere vremenom slanja poruke. Uz `SPEED=10` prozor od 5 minuta obuhvata 50 minuta turnira.
+> **Note:** windows are measured by the time a message was sent. With `SPEED=10` a 5-minute window covers 50 minutes of the tournament.
 
 ---
 
-## 9. Pokretanje
+## 9. Running it
 
-Potrebni su Docker sa Compose dodatkom, oko 10 GB slobodne memorije i oko 20 GB diska.
+You need Docker with the Compose plugin, about 10 GB of free memory and about 20 GB of disk space.
 
 ```bash
 cd KT2
-cp .env.example .env                    # upisati dve lozinke
-docker compose up -d --build             # ceo sistem, bez učitavanja podataka
-# istorija: Airflow → DAG raw_ingestion → Trigger; obrada se zatim pokreće sama
-python3 metabase/setup.py                # nalog i kontrolne table, posle paketne obrade
-docker compose up -d --build stream simulator   # obrada toka i početak turnira, posle paketne obrade
-# ubrzano: SPEED=10 docker compose up -d --build stream simulator
-docker compose down                      # gašenje, podaci ostaju
+cp .env.example .env                    # fill in the two passwords
+docker compose up -d --build             # the whole system, without loading data
+# history: Airflow → DAG raw_ingestion → Trigger; processing then starts by itself
+python3 metabase/setup.py                # account and dashboards, after batch processing
+docker compose up -d --build stream simulator   # stream processing and start of the tournament, after batch processing
+# faster: SPEED=10 docker compose up -d --build stream simulator
+docker compose down                      # shutdown, the data stays
 ```
 
-| Alat | Adresa | Šta se tu vidi |
+| Tool | Address | What it shows |
 |---|---|---|
-| Airflow | <http://localhost:8080> | Učitavanje arhive |
-| HDFS | <http://localhost:9870> | Fajlovi po zonama |
-| Spark | <http://localhost:8000> | Klaster i poslovi |
-| Spark Streaming | <http://localhost:4040> | Obrada toka |
-| Kafka UI | <http://localhost:8092> | Potezi dok stižu |
-| Metabase | <http://localhost:3000> | Kontrolne table |
-| Tabla | <http://localhost:8090> | Partije uživo i otvaranja |
+| Airflow | <http://localhost:8080> | Loading of the archive |
+| HDFS | <http://localhost:9870> | Files by zone |
+| Spark | <http://localhost:8000> | Cluster and jobs |
+| Spark Streaming | <http://localhost:4040> | Stream processing |
+| Kafka UI | <http://localhost:8092> | Moves as they arrive |
+| Metabase | <http://localhost:3000> | Dashboards |
+| Board | <http://localhost:8090> | Live games and openings |
 
-**Metabase:** `metabase/setup.py` pravi nalog `admin@chess.local` (lozinka je `METABASE_PASSWORD` iz fajla `.env`), vezu ka bazi `serving` i četiri kontrolne table. Prva, „Chess: start here“, otvara se kao početna strana i vodi u ostale tri. Svaka od njih je podeljena na stranice (tabove), po jednu za svaki posao:
+**Metabase:** `metabase/setup.py` creates the account `admin@chess.local` (the password is `METABASE_PASSWORD` from the `.env` file), the connection to the `serving` database and four dashboards. The first, "Chess: start here", opens as the start page and leads to the other three. Each of those is split into tabs, one for each job:
 
-| Kontrolna tabla | Stranice |
+| Dashboard | Tabs |
 |---|---|
-| **Coach: player analysis** | *Lesson plan*: rečenice o tome šta igrač treba da popravi i koje poteze; *Openings*; *Clock*; *Progress* |
-| **Coach: opening history** | *Explore*: otvaranja i njihove varijante na tabli; *What scores*; *How games go* |
-| **Streamer: live tournament** | *Live*: partije koje vredi pratiti i činjenice koje mogu odmah da se izgovore; *Players*; *Tournament so far* |
+| **Coach: player analysis** | *Lesson plan*: sentences about what the player should fix and which moves; *Openings*; *Clock*; *Progress* |
+| **Coach: opening history** | *Explore*: openings and their variations on the board; *What scores*; *How games go* |
+| **Streamer: live tournament** | *Live*: games worth following and facts that can be said right away; *Players*; *Tournament so far* |
 
-Broj pitanja iz odeljaka 7 i 8 stoji u opisu grafikona. Strimerska tabla se osvežava na 10 sekundi (`#refresh=10` u adresi). Partije koje vredi pratiti bira pogled `games_to_watch`: prednost imaju one u kojima je nekom ostalo manje od 10% vremena, zatim one u kojima vodi igrač sa manje vremena, pa partije jačih igrača.
+The question number from sections 7 and 8 is in the description of each chart. The streamer dashboard refreshes every 10 seconds (`#refresh=10` in the address). The games worth following are chosen by the view `games_to_watch`: games where someone has less than 10% of their time left come first, then those where the player with less time is ahead, then games between stronger players.
 
-**Tabla:** partija se otvara klikom i prati dok traje, a kroz poteze se ide strelicama. Uz svaku poziciju stoji koliko često je koji potez igran u istoriji i kako su se te partije završile. To je učestalost, a ne ocena šahovskog programa. Pored istorije stoji i predviđanje: koji potez bi čovek tog rejtinga najverovatnije odigrao, i koliko je odigrani potez bio očekivan. Računa ga najmanja verzija modela [Maia-3](https://github.com/CSSLab/maia3) (46 MB, bez grafičke karte, oko 35 ms po poziciji), koja se preuzima pri pravljenju slike. Na 50 partija igrača Papp04 (1.593 poteza) prvi predlog je tačan u 55% slučajeva, a odigrani potez je među prva tri u 82%. Istorija poznaje samo 15% tih pozicija, a na njima je jednako dobra kao model (54% i 55%). Merenje se ponavlja sa `docker compose run --rm -T board python accuracy.py Papp04`. Nije provereno da li su neke od tih partija bile među onima na kojima je model obučen.
+**Board:** a game opens with a click and can be followed while it runs, and the arrow keys step through the moves. Next to every position is how often each move was played in history and how those games ended. That is a frequency, not an engine evaluation. Beside the history there is a prediction: which move a person of that rating would most likely play, and how expected the played move was. It is computed by the smallest version of the [Maia-3](https://github.com/CSSLab/maia3) model (46 MB, no graphics card, about 35 ms per position), which is downloaded when the image is built. On 50 games of the player Papp04 (1,593 moves) the first suggestion is right in 55% of cases, and the played move is among the first three in 82%. History knows only 15% of those positions, and on them it is as good as the model (54% and 55%). The measurement is repeated with `docker compose run --rm -T board python accuracy.py Papp04`. It has not been checked whether some of those games were among the ones the model was trained on.
 
-U Metabase-u se tabla prikazuje u tri oblika. Trener na stranici igrača vidi loše navike u otvaranju: crvena strelica je potez koji igrač obično povlači, a zelena onaj koji je igračima njegove rejting grupe doneo više poena. Na istoriji otvaranja vidi varijante sa udelima i ishodima. Strimer vidi partije uživo, a tabla može sama da prelazi na najzanimljiviju.
+In Metabase the board appears in three forms. On the player page the coach sees bad habits in the opening: the red arrow is the move the player usually makes, and the green one is the move that brought more points to players of their rating group. In the opening history the coach sees variations with their shares and outcomes. The streamer sees live games, and the board can switch to the most interesting one by itself.
 
-**Analiza igrača:** tabla „Coach: player analysis“ prikazuje otvaranja, poteze, vreme i napredak izabranog igrača. Dostupni su igrači sa bar 100 partija u arhivi, kao i svaki igrač čije se partije preuzmu sa Lichess-a (*Export games* na profilu, sa satovima i otvaranjima) u folder `KT2/players/`. Posle dodavanja fajla ručno se pokreće DAG `player_analysis`, a zatim `metabase/setup.py`. Učinak (*score*) je broj osvojenih poena po partiji u procentima, gde pobeda nosi 1, a remi pola poena. Poredi se sa očekivanim (*expected*), koji po Elo formuli sledi iz rejtinga oba igrača, pa jači protivnici ne kvare sliku o otvaranju. Slaba mesta se porede sa igračima iste rejting grupe. Prikazano je i prosečno vreme po potezu za svaku vrstu partija, uz vreme protivnika. Partije preuzetih igrača su u posebnim tabelama i ne ulaze u deset paketnih pitanja.
+**Player analysis:** the "Coach: player analysis" dashboard shows the openings, moves, time and progress of the selected player. Available players are those with at least 100 games in the archive, and any player whose games are downloaded from Lichess (*Export games* on the profile, with clocks and openings) into the folder `KT2/players/`. After adding a file, start the DAG `player_analysis` by hand and then run `metabase/setup.py`. The *score* is the number of points won per game as a percentage, where a win is worth 1 and a draw half a point. It is compared with the *expected* score, which follows from the ratings of both players by the Elo formula, so stronger opponents do not spoil the picture of an opening. Weak spots are compared with players of the same rating group. The average time per move is also shown for every type of game, next to the opponent's time. Games of downloaded players are kept in separate tables and are not part of the ten batch questions.
 
-**Vremenska nužda:** poslednji zadatak istog DAG-a (`time_trouble.py`) meri kako kvalitet poteza opada sa vremenom na satu: više od 3 minuta, 1 do 3 minuta, 30 do 60, 10 do 30, i 10 sekundi ili manje. Posle desetog poteza uzima se uzorak poteza iz svake grupe. Pozicije u kojima je jedna strana već u prednosti većoj od tri pešaka se preskaču: u njima ni loš potez skoro ne menja ocenu, a kako su češće pri kraju vremena, sakrile bi uticaj vremenske nužde. Stockfish 14 (15.000 čvorova po poziciji) računa koliko je potez lošiji od najboljeg, izraženo u pešacima, i udeo grubih grešaka (gubitak od bar dva pešaka). Maia-3 računa koliko često je igrač povukao potez koji bi čovek njegovog rejtinga najverovatnije odigrao. Ocene su zbog malog broja čvorova približne, pa služe za poređenje grupa, a ne za analizu pojedinačnog poteza.
+**Time trouble:** the last task of the same DAG (`time_trouble.py`) measures how the quality of moves drops with the time on the clock: more than 3 minutes, 1 to 3 minutes, 30 to 60 seconds, 10 to 30 seconds, and 10 seconds or less. A sample of moves after the tenth is taken from each group. Positions in which one side is already ahead by more than three pawns are skipped: there even a bad move barely changes the evaluation, and since they are more common when time is short, they would hide the effect of time trouble. Stockfish 14 (15,000 nodes per position) computes how much worse the move is than the best one, in pawns, and the share of blunders (a loss of at least two pawns). Maia-3 computes how often the player made the move that a person of their rating would most likely play. Because of the small number of nodes the evaluations are approximate, so they are meant for comparing groups, not for analysing a single move.
 
-**Podešavanja** se navode ispred komande:
+**Settings** are given in front of the command:
 
-| Promenljiva | Podrazumevano | Značenje |
+| Variable | Default | Meaning |
 |---|---|---|
-| `GAMES_PER_MONTH` | `100000` | Broj partija po mesecu arhive |
-| `SPEED` | `1` | Koliko puta turnir teče brže |
+| `GAMES_PER_MONTH` | `100000` | Number of games per month of the archive |
+| `SPEED` | `1` | How many times faster the tournament runs |
 
 <details>
-<summary><b>Raspored fajlova</b></summary>
+<summary><b>File layout</b></summary>
 
 ```text
 KT2/
-├── docker-compose.yml          svi servisi
-├── .env.example                 lozinke koje treba zadati
-├── airflow/dags/               raw_ingestion, batch_processing i player_analysis
-├── spark/jobs/                 definicija tabela, paketni poslovi i obrada toka
-├── simulator/                  simulator i kopija turnira
-├── postgres/init.sql           tri baze, tabele i pogledi za tok
-├── metabase/                   setup.py, table su u coach.py i streamer.py, izgled u theme/
-├── board/                      prikaz partija i otvaranja
-├── players/                    preuzete partije pojedinih igrača (nisu u repozitorijumu)
-└── predaja/                    fajlovi za Canvas: Prezentacija_KT1.pdf,
-                                Dijagram_Arhitekture.png, Sesije_Projektovanja.pdf
+├── docker-compose.yml          all services
+├── .env.example                 passwords to fill in
+├── airflow/dags/               raw_ingestion, batch_processing and player_analysis
+├── spark/jobs/                 table definitions, batch jobs and stream processing
+├── simulator/                  the simulator and a copy of the tournament
+├── postgres/init.sql           three databases, tables and views for the stream
+├── metabase/                   setup.py, dashboards are in coach.py and streamer.py, the look in theme/
+├── board/                      display of games and openings
+├── players/                    downloaded games of individual players (not in the repository)
+└── submission/                 documents of KT2: kt1_presentation.pdf,
+                                architecture_diagram.png, design_sessions.pdf
 ```
 
 </details>
 
 ---
 
-## 10. Šta je urađeno
+## 10. What is done
 
-| Zahtev | Gde |
+| Requirement | Where |
 |---|---|
-| Tri zone i automatsko učitavanje | `create_lakehouse.py`, DAG `raw_ingestion` |
-| 10 paketnih pitanja, 8 sa window funkcijama | `questions.py` |
-| 5 obrada toka, spajanja i vremenski prozori | `stream.py` |
-| Orkestracija obrade | DAG `batch_processing` |
-| Vizualizacija | Metabase, četiri kontrolne table; `board`, partije uživo i otvaranja |
+| Three zones and automatic loading | `create_lakehouse.py`, DAG `raw_ingestion` |
+| 10 batch questions, 8 with window functions | `questions.py` |
+| 5 stream processors, joins and time windows | `stream.py` |
+| Orchestration of the processing | DAG `batch_processing` |
+| Visualisation | Metabase, four dashboards; `board`, live games and openings |
 
 ---
 
-<sub>Izvori: predavanja i vežbe iz predmeta ASVSP · J. Serra, <i>Deciphering Data Architectures</i>, O'Reilly, 2024, pogl. 3 · <a href="https://database.lichess.org/">Lichess otvorena baza</a> (CC0) · <a href="https://github.com/lichess-org/chess-openings">nazivi otvaranja</a> (CC0) · <a href="https://github.com/shaack/cm-chessboard">cm-chessboard</a> (MIT) · <a href="https://github.com/CSSLab/maia-platform-frontend">Maia-3</a> (GPL-3.0, nije deo repozitorijuma) · <a href="https://stockfishchess.org/">Stockfish</a> (GPL-3.0, instalira se pri pravljenju slike)</sub>
+<sub>Sources: lectures and lab exercises of the ASVSP course · J. Serra, <i>Deciphering Data Architectures</i>, O'Reilly, 2024, ch. 3 · <a href="https://database.lichess.org/">Lichess open database</a> (CC0) · <a href="https://github.com/lichess-org/chess-openings">opening names</a> (CC0) · <a href="https://github.com/shaack/cm-chessboard">cm-chessboard</a> (MIT) · <a href="https://github.com/CSSLab/maia-platform-frontend">Maia-3</a> (GPL-3.0, not part of the repository) · <a href="https://stockfishchess.org/">Stockfish</a> (GPL-3.0, installed when the image is built)</sub>

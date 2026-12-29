@@ -1,20 +1,20 @@
-"""Kako igrač igra kada mu ponestaje vremena. Uzorak poteza na izvršiocima ocenjuju Stockfish (koliko je potez dobar) i
-Maia (da li bi ga ljudi tog rejtinga najčešće izabrali).
+"""How a player plays when time is running out. A sample of moves is rated on the executors by Stockfish (how good the move is) and
+Maia (would people of that rating choose it most often).
 
-spark-submit time_trouble.py [igrač ...]    navedeni igrači dobijaju veći uzorak; pokreće se posle players.py
+spark-submit time_trouble.py [player ...]    the named players get a larger sample; runs after players.py
 """
 import sys
 
 from questions import save
 
 ENGINE = "/usr/games/stockfish"
-NODES = 15000            # oko 20 ms po poziciji: dovoljno za previde igrača, nedovoljno za analizu velemajstora
-SAMPLE, BIG_SAMPLE = 120, 800  # poteza po igraču, vrsti partije i preostalom vremenu
+NODES = 15000            # about 20 ms per position: enough for a player's blunders, not enough to analyse grandmasters
+SAMPLE, BIG_SAMPLE = 120, 800  # moves per player, type of game and remaining time
 MIN_MOVES = 30
-AFTER_PLY = 20           # prvih deset poteza je najčešće naučeno, pa ne govori o snalaženju
-CAP = 1000               # stotih delova pešaka; preko toga je partija odlučena
+AFTER_PLY = 20           # the first ten moves are mostly memorised, so they say nothing about how the player copes
+CAP = 1000               # hundredths of a pawn; beyond that the game is decided
 BLUNDER = 200
-BALANCED = 300           # odlučene pozicije se preskaču: u njima ni loš potez skoro ne menja ocenu, a češće su pri kraju vremena
+BALANCED = 300           # decided positions are skipped: even a bad move barely changes the evaluation there, and they are more common when time is short
 
 TIME_LEFT = """CASE WHEN clock_before > 180 THEN 'More than 3 minutes' WHEN clock_before > 60 THEN '1 to 3 minutes'
                     WHEN clock_before > 30 THEN '30 to 60 seconds' WHEN clock_before > 10 THEN '10 to 30 seconds'
@@ -22,12 +22,12 @@ TIME_LEFT = """CASE WHEN clock_before > 180 THEN 'More than 3 minutes' WHEN cloc
 
 
 def judge(engine, board, move):
-    """(da li je to prvi izbor programa, gubitak u stotim delovima pešaka) za potez u datoj poziciji; None ako je odlučena."""
+    """(is it the engine's first choice, loss in hundredths of a pawn) for a move in the given position; None if it is decided."""
     import chess.engine
 
     limit, side = chess.engine.Limit(nodes=NODES), board.turn
     value = lambda info: max(-CAP, min(CAP, info["score"].pov(side).score(mate_score=100000)))
-    # Nova partija prazni memoriju programa, pa ocena ne zavisi od ranijih pozicija i ponovljena obrada daje isto.
+    # A new game clears the engine's memory, so the evaluation does not depend on earlier positions and reprocessing gives the same.
     before = engine.analyse(board, limit, game=object())
     if abs(value(before)) > BALANCED:
         return None
@@ -40,11 +40,11 @@ def judge(engine, board, move):
 
 
 def judge_games(rows):
-    """Redovi (player, time_class, elo, opponent_elo, moves, [(ply, time_left, seconds)]) -> po jedan red za svaki izabrani potez."""
+    """Rows (player, time_class, elo, opponent_elo, moves, [(ply, time_left, seconds)]) -> one row for every sampled move."""
     import chess.engine
     import predict
 
-    if predict.session is None:  # radni proces obrađuje više particija
+    if predict.session is None:  # a worker process handles several partitions
         predict.load(threads=1)
     engine = chess.engine.SimpleEngine.popen_uci(ENGINE)
     try:

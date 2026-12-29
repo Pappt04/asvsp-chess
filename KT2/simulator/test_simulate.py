@@ -13,11 +13,11 @@ spans = {}
 for offset, event in timeline:
     spans.setdefault(event["game_id"], [offset, offset])[1] = offset
 assert len(spans) == len(games)
-# arena turnir: više desetina partija se igra u istom trenutku
+# arena tournament: dozens of games are played at the same moment
 parallel = peak(list(spans.values()))
 assert parallel >= 64, parallel
 
-# niko ne igra dve partije istovremeno, ni kada je prepolovio svoje vreme (berserk)
+# nobody plays two games at once, not even after halving their time (berserk)
 busy = {}
 for start in (e for e in events if e["event"] == "start"):
     for player in (start["white"], start["black"]):
@@ -30,4 +30,4 @@ for game_id in spans:
     assert [e["ply"] for e in own[:-1]] == list(range(len(own) - 1))
     assert all(e["white_clock"] is not None and e["black_clock"] is not None for e in own)
     assert chess.Board(own[-1]["fen"]).is_valid()
-print(f"OK, {len(games)} partija, {len(events)} događaja, najviše {parallel} istovremeno")
+print(f"OK, {len(games)} games, {len(events)} events, at most {parallel} at the same time")

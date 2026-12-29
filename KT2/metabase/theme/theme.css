@@ -1,4 +1,4 @@
-/* Izgled kontrolnih tabli: neutralna, sportska statistika. Boje su promenljive samog Metabase-a, a delovi stranice se biraju po data-testid. */
+/* Look of the dashboards: neutral, like sports statistics. The colours are Metabase's own variables, and parts of the page are selected by data-testid. */
 :root[data-mantine-color-scheme] {
   --mb-color-button-filled-brand-default: #2f6f4f !important;
   --mb-color-background_surface-brand-strong: #2f6f4f !important;
@@ -75,7 +75,7 @@
   --mb-color-border: #37342f !important;
 }
 
-/* Sistemski font */
+/* System font */
 body, body * { font-family: var(--mb-default-font-family) !important; }
 [data-testid="table-root"], [data-testid="scalar-value"] { font-variant-numeric: tabular-nums; }
 
@@ -97,31 +97,31 @@ body, body * { font-family: var(--mb-default-font-family) !important; }
 [data-testid="header-cell"] * { background: none !important; color: var(--mb-color-text-secondary) !important; font-size: 11px !important; }
 [data-testid="table-footer"], [data-testid="table-footer"] * { font-size: 11px !important; color: var(--mb-color-text-secondary) !important; font-weight: 400 !important; }
 
-/* Gornja traka: u tamnoj temi je Metabase boji plavo */
+/* Top bar: Metabase paints it blue in the dark theme */
 [data-testid="app-bar"] > * { background: var(--mb-color-background-primary) !important; }
 
-/* Manje zaglavlje, da ceo prvi ekran stane na 1080 piksela */
+/* Smaller header, so that the whole first screen fits in 1080 pixels */
 [data-testid="dashboard-header"] { min-height: 56px !important; padding-top: 4px !important; padding-bottom: 0 !important; }
 [data-testid="dashboard-header"] textarea, [data-testid="dashboard-header"] [data-testid="editable-text"] { font-size: 18px !important; }
 [data-testid="app-bar"] button[aria-label="New"] { background: none !important; color: var(--mb-color-text-secondary) !important; border: 1px solid var(--mb-color-border) !important; }
 [data-testid="app-bar"] button[aria-label="New"] * { color: inherit !important; }
 
-/* Broj redova ispod tabele samo zauzima mesto */
+/* The row count below a table only takes up space */
 [data-testid="dashcard"] [data-testid="table-footer"] { display: none !important; }
 
-/* Plave podloge koje Metabase upisuje direktno u element */
+/* Blue backgrounds that Metabase writes directly into the element */
 [data-testid="mini-bar-container"] { background-color: var(--mb-color-border) !important; border-radius: 1px !important; }
 [data-testid="mini-bar"] { background-color: #4a8a68 !important; border-radius: 1px !important; }
 [data-testid="mini-bar-cell"] * { font-weight: 400 !important; }
 [role="treeitem"][aria-selected="true"], [data-testid="main-navbar-root"] [aria-selected="true"], [data-testid="main-navbar-root"] a[aria-current="page"] { background: color-mix(in srgb, var(--mb-color-brand) 14%, transparent) !important; }
 
-/* Tabela ima istu podlogu kao kartica u kojoj stoji */
+/* A table has the same background as the card it is in */
 [data-testid="table-root"] { --mb-color-background_page-primary: var(--mb-color-bg-dashboard-card) !important; }
 
-/* Uputstva za sam Metabase nisu za trenera i strimera */
+/* The instructions for Metabase itself are not for the coach and the streamer */
 [data-testid="main-navbar-root"] nav > div > div > div:has([href="/getting-started"]) { display: none !important; }
 
-/* Umesto jedrilice kada nema redova: kratka poruka */
+/* Instead of the sailboat when there are no rows: a short message */
 [data-testid="dashcard"] .mb-mantine-Stack-root[style*="text-disabled-text"] > :not(:last-child) { display: none !important; }
 [data-testid="dashcard"] .mb-mantine-Stack-root[style*="text-disabled-text"] > :last-child { font-size: 0 !important; }
 [data-testid="dashcard"] .mb-mantine-Stack-root[style*="text-disabled-text"] > :last-child::after { content: "Not enough games for this yet"; font-size: 13px; font-weight: 400; color: var(--mb-color-text-secondary); }

@@ -1,2 +1,2 @@
-# Izvozi partija pojedinih igrača (Lichess: profil, Export games); ne idu u repozitorijum.
+# Exports of individual players' games (Lichess: profile, Export games); they do not go into the repository.
 *.pgn

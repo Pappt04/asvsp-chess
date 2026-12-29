@@ -1,22 +1,22 @@
-"""Sirova zona -> zona transformacija: PGN tekst -> tabele games i moves.
+"""Raw zone -> transformation zone: PGN text -> tables games and moves.
 
-spark-submit transform.py 2018-01    jedan mesec arhive
-spark-submit transform.py players    sve partije pojedinih igrača -> player_games i player_moves
+spark-submit transform.py 2018-01    one month of the archive
+spark-submit transform.py players    all games of individual players -> player_games and player_moves
 """
 import re
 import sys
 
 from common import BASE, INCREMENT
 
-# Potez i komentar iza njega; brojevi poteza i rezultat ne počinju slovom.
+# A move and the comment behind it; move numbers and the result do not start with a letter.
 MOVE = r"([KQRBNOa-h][^\s{}]*)\s*(?:\{([^}]*)\})?"
 CLOCK = r"%clk (\d+):(\d+):(\d+)"
-PIECE_VALUES = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9}  # pešak, skakač, lovac, top, dama
+PIECE_VALUES = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9}  # pawn, knight, bishop, rook, queen
 
 
 def replay(movetext):
-    """[(ply, san, position_key, clock_seconds, white_material, black_material)], stanje posle svakog poteza."""
-    import chess  # tek na izvršiocu: drajver u Airflow slici nema ovu biblioteku
+    """[(ply, san, position_key, clock_seconds, white_material, black_material)], the state after every move."""
+    import chess  # only on the executor: the driver in the Airflow image does not have this library
 
     board = chess.Board()
     rows = []
@@ -29,7 +29,7 @@ def replay(movetext):
             sum(value * chess.popcount(board.pieces_mask(piece, color)) for piece, value in PIECE_VALUES.items())
             for color in (chess.WHITE, chess.BLACK)
         ]
-        rows.append((ply, san, board.epd(), seconds, *material))  # epd() = prva četiri polja FEN zapisa
+        rows.append((ply, san, board.epd(), seconds, *material))  # epd() = the first four fields of the FEN record
     return rows
 
 
@@ -44,13 +44,13 @@ def main(month):
 
     spark = (
         SparkSession.builder.appName(f"transform {month}")
-        .config("spark.sql.files.maxPartitionBytes", "32m")  # ponavljanje partija troši procesor, ne disk
+        .config("spark.sql.files.maxPartitionBytes", "32m")  # replaying games costs CPU, not disk
         .getOrCreate()
     )
     games = (
         spark.read.text(f"/lake/raw/{path}", lineSep="[Event ")
         .where("value LIKE '%[Site %'")
-        # Izvoz jednog igrača ima i varijante šaha i partije od zadate pozicije; arhiva ih nema.
+        # The export of one player also contains chess variants and games from a set position; the archive has none.
         .where(f"coalesce({header('Variant')}, 'Standard') = 'Standard' AND value NOT LIKE '%[FEN %'")
         .select(
             F.expr(f"substring_index({header('Site')}, '/', -1) AS game_id"),
@@ -62,7 +62,7 @@ def main(month):
             F.expr(f"{header('Result')} AS result"),
             F.expr(f"{header('ECO')} AS eco"),
             F.expr(f"{header('Opening')} AS opening"),
-            F.expr(f"nullif({header('TimeControl')}, '-') AS time_control"),  # '-' je dopisna partija
+            F.expr(f"nullif({header('TimeControl')}, '-') AS time_control"),  # '-' is a correspondence game
             F.expr(f"{header('Termination')} AS termination"),
             F.expr("split(value, '\\n\\n')[1] AS movetext"),
         )
@@ -75,7 +75,7 @@ def main(month):
         .where("result IN ('1-0', '0-1', '1/2-1/2') AND plies > 0")
     )
     if players:
-        games = games.dropDuplicates(["game_id"])  # dva preuzeta igrača mogu da imaju zajedničku partiju
+        games = games.dropDuplicates(["game_id"])  # two downloaded players can share a game
     moves = games.select(
         "game_id",
         "month",
@@ -85,7 +85,7 @@ def main(month):
         ).alias("m"),
     ).select("game_id", "m.*", "month")
 
-    # replaceWhere menja samo ovaj mesec, u jednoj transakciji, pa je posao bezbedan za ponavljanje.
+    # replaceWhere changes only this month, in one transaction, so the job is safe to repeat.
     where = "true" if players else f"month = '{month}'"
     for name, table in (("games", games.drop("movetext")), ("moves", moves)):
         columns = spark.read.format("delta").load(f"/lake/transformed/{prefix}{name}").columns
@@ -98,9 +98,9 @@ def main(month):
     written = spark.read.format("delta").load(f"/lake/transformed/{prefix}games").where(where)
     count, plies = written.agg(F.count("*"), F.sum("plies")).first()
     rows = spark.read.format("delta").load(f"/lake/transformed/{prefix}moves").where(where).count()
-    print(f"{month}: {count} partija, {rows} poteza")
+    print(f"{month}: {count} games, {rows} moves")
     if not count or plies != rows:
-        raise SystemExit(f"broj poteza se ne slaže: games {plies}, moves {rows}")
+        raise SystemExit(f"the number of moves does not match: games {plies}, moves {rows}")
 
 
 if __name__ == "__main__":

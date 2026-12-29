@@ -1,14 +1,14 @@
--- Jedan PostgreSQL server. Ova skripta se izvršava u bazi serving; druge dve baze pune sami alati.
+-- One PostgreSQL server. This script runs in the serving database; the tools fill the other two databases themselves.
 CREATE DATABASE airflow;
 CREATE DATABASE metabase;
 
--- Uslužni sloj, tok (piše spark/jobs/stream.py). Tabele paketnih pitanja q01–q10 pravi spark/jobs/questions.py.
--- Primarni ključevi omogućavaju upsert, pa ponovljen mikro-paket ne menja rezultat.
+-- Serving layer, stream (written by spark/jobs/stream.py). The batch question tables q01–q10 are created by spark/jobs/questions.py.
+-- The primary keys make upsert possible, so a repeated micro-batch does not change the result.
 CREATE TABLE live_events (
     event        text        NOT NULL,  -- start | move | end
-    tournament   text        NOT NULL,  -- oznaka turnira i vreme pokretanja simulacije
+    tournament   text        NOT NULL,  -- tournament id and the time the simulation was started
     game_id      text        NOT NULL,
-    time_control text        NOT NULL,  -- npr. 600+0
+    time_control text        NOT NULL,  -- e.g. 600+0
     white        text        NOT NULL,
     black        text        NOT NULL,
     white_elo    int,
@@ -17,44 +17,44 @@ CREATE TABLE live_events (
     san          text,
     uci          text,
     fen          text        NOT NULL,
-    white_clock  int,                   -- sekunde
+    white_clock  int,                   -- seconds
     black_clock  int,
-    result       text        NOT NULL,  -- '*' dok partija traje
+    result       text        NOT NULL,  -- '*' while the game is running
     event_time   timestamptz NOT NULL,
     PRIMARY KEY (tournament, game_id, event, ply)
 );
 CREATE INDEX ON live_events (event_time DESC);
 
--- Pitanje 1: vremenska nužda, klizni prozor
+-- Question 1: time trouble, sliding window
 CREATE TABLE live_time_pressure (
     window_start timestamptz, window_end timestamptz, tournament text, player text, game_id text, low_time boolean,
     moves bigint, captures bigint, checks bigint, clock_from int, clock_to int, increment int,
     PRIMARY KEY (tournament, window_start, player, game_id, low_time)
 );
--- Pitanje 2: lovci ili skakači
+-- Question 2: bishops or knights
 CREATE TABLE live_minor_pieces (
     tournament text, player text, moves bigint, bishop_moves bigint, knight_moves bigint, bishop_pair_moves bigint,
     PRIMARY KEY (tournament, player)
 );
--- Pitanje 3: figure po boji, uzastopni prozori
+-- Question 3: pieces by colour, consecutive windows
 CREATE TABLE live_pieces (
     window_start timestamptz, window_end timestamptz, tournament text, player text, color text, piece text, moves bigint,
     PRIMARY KEY (tournament, window_start, player, color, piece)
 );
--- Pitanje 4: praktične šanse, spajanje toka sa win_odds
+-- Question 4: practical chances, join of the stream with win_odds
 CREATE TABLE live_chances (
     tournament text, game_id text, color text, player text, ply int, clock_seconds int, material_diff int,
     history_games bigint, win_pct float, draw_pct float, loss_pct float, event_time timestamptz,
     PRIMARY KEY (tournament, game_id, color)
 );
--- Pitanje 5: repertoar, spajanje poteza sa opening_book i sa krajem partije
+-- Question 5: repertoire, join of the moves with opening_book and with the end of the game
 CREATE TABLE live_repertoire (
     tournament text, game_id text, white text, black text, result text,
     eco text, opening text, family text, book_ply int, ended timestamptz,
     PRIMARY KEY (tournament, game_id)
 );
 
--- Kontrolne table prikazuju samo poslednje pokretanje simulacije.
+-- The dashboards show only the latest run of the simulation.
 CREATE VIEW latest_run AS SELECT tournament FROM live_events ORDER BY event_time DESC LIMIT 1;
 
 CREATE VIEW live_board AS
@@ -65,7 +65,7 @@ ORDER BY game_id, (event = 'end') DESC, ply DESC;
 
 CREATE VIEW player_time_pressure AS
 SELECT window_start, window_end, player, low_time, sum(moves) AS moves,
-       -- vreme razmišljanja = potrošeno na satu + dobijeni dodaci, za poteze posle prvog u prozoru
+       -- thinking time = spent on the clock + increments received, for the moves after the first one in the window
        round(sum(clock_from - clock_to + increment * (moves - 1)) / nullif(sum(moves - 1), 0), 1) AS seconds_per_move,
        round(100.0 * sum(captures) / sum(moves), 1) AS capture_pct,
        round(100.0 * sum(checks) / sum(moves), 1) AS check_pct
@@ -86,13 +86,13 @@ FROM (
 ) sides
 GROUP BY player, color, eco, family;
 
--- Partije u toku, najzanimljivije prve: kratak sat, velika razlika u materijalu, visok rejting. Koriste je tabla i Metabase.
+-- Running games, the most interesting first: little time, a large material difference, high ratings. Used by the board and Metabase.
 CREATE VIEW games_to_watch AS
 WITH g AS (
     SELECT tournament, game_id, white, black, coalesce(white_elo, 0) AS white_elo, coalesce(black_elo, 0) AS black_elo, ply,
            white_clock, black_clock, split_part(time_control, '+', 1)::int AS base, split_part(fen, ' ', 1) AS b
     FROM live_board WHERE result = '*' AND ply > 1 AND white_clock IS NOT NULL AND black_clock IS NOT NULL
-), m AS (  -- materijal u pešacima, beli minus crni: razlika broja figura, pa vrednost 1, 3, 5, 9
+), m AS (  -- material in pawns, White minus Black: the difference in the number of pieces times the value 1, 3, 3, 5, 9
     SELECT *, length(replace(b, 'p', '')) - length(replace(b, 'P', ''))
         + 3 * (length(replace(b, 'n', '')) - length(replace(b, 'N', '')) + length(replace(b, 'b', '')) - length(replace(b, 'B', '')))
         + 5 * (length(replace(b, 'r', '')) - length(replace(b, 'R', '')))
@@ -114,7 +114,7 @@ SELECT s.tournament, s.game_id, white, black, white_elo, black_elo, (s.ply + 1) 
             WHEN top THEN 'Highest rated game'
             WHEN material = 0 THEN 'Even material'
             ELSE leader || ' is ' || abs(material) || CASE WHEN abs(material) = 1 THEN ' pawn' ELSE ' pawns' END || ' up' END AS why,
-       CASE WHEN low < 0.1 * base THEN 50 ELSE 0 END + CASE WHEN lead IS NULL THEN 10 WHEN (material > 0) = white_is_low THEN 30 ELSE 0 END  -- trka sata i materijala
+       CASE WHEN low < 0.1 * base THEN 50 ELSE 0 END + CASE WHEN lead IS NULL THEN 10 WHEN (material > 0) = white_is_low THEN 30 ELSE 0 END  -- the race between clock and material
            + (white_elo + black_elo - 3000) / 20.0 AS excitement
 FROM s LEFT JOIN live_chances c ON c.tournament = s.tournament AND c.game_id = s.game_id
-     AND c.color = CASE WHEN white_is_low THEN 'white' ELSE 'black' END;  -- šanse igrača sa manje vremena
+     AND c.color = CASE WHEN white_is_low THEN 'white' ELSE 'black' END;  -- chances of the player with less time

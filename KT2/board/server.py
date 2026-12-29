@@ -1,6 +1,6 @@
-"""Prikaz partija sa turnira i otvaranja: tabla i verovatnoća sledećeg poteza iz istorije. Samo čita uslužnu bazu.
+"""Display of the tournament games and the openings: a board and the probability of the next move from history. Only reads the serving database.
 
-openings/ su nazivi otvaranja koje objavljuje Lichess (github.com/lichess-org/chess-openings, CC0).
+openings/ holds the opening names published by Lichess (github.com/lichess-org/chess-openings, CC0).
 """
 import csv
 import json
@@ -24,19 +24,19 @@ def query(sql, *args):
         with connection, connection.cursor() as cursor:
             cursor.execute(sql, args)
             return cursor.fetchall()
-    except psycopg2.errors.UndefinedTable:  # next_moves nastaje tek u paketnoj obradi
+    except psycopg2.errors.UndefinedTable:  # next_moves is created only by batch processing
         return []
     finally:
         connection.close()
 
 
 def key(fen):
-    """Isto kao position_key u jezeru: prva četiri polja FEN zapisa."""
+    """Same as position_key in the lakehouse: the first four fields of the FEN record."""
     return " ".join(fen.split()[:4])
 
 
 def after(board, move):
-    """Potez, polja za strelicu, pozicija posle njega i naziv otvaranja ako ga ta pozicija ima."""
+    """The move, the squares for the arrow, the position after it, and the opening name if that position has one."""
     san = board.san(move)
     board.push(move)
     fen = board.fen()
@@ -45,7 +45,7 @@ def after(board, move):
 
 
 def play(pgn):
-    """'1. e4 c5' -> potezi od početne pozicije."""
+    """'1. e4 c5' -> moves from the starting position."""
     board, moves = chess.Board(), []
     for san in (word for word in pgn.split() if not word.endswith(".")):
         moves.append(after(board, board.parse_san(san)))
@@ -54,7 +54,7 @@ def play(pgn):
 
 
 ALL = "All ratings"
-NAMES, LINES = {}, {}  # pozicija -> naziv, naziv -> najkraći redosled poteza
+NAMES, LINES = {}, {}  # position -> name, name -> shortest move order
 
 
 def load_names():
@@ -83,7 +83,7 @@ def game(id):
 
 
 def band(elo):
-    """Rejting grupa, ista podela kao rating_band u spark/jobs/common.py."""
+    """Rating group, the same split as rating_band in spark/jobs/common.py."""
     low = int(elo // 200 * 200)
     return "Under 1200" if low < 1200 else "2200 and over" if low >= 2200 else f"{low}-{low + 199}"
 
@@ -106,7 +106,7 @@ def players():
 
 
 def repertoire(player, color):
-    """Kao openings(), ali samo partije jednog igrača."""
+    """Like openings(), but only the games of one player."""
     rows = query("""SELECT family, opening, games, sum(games) OVER (PARTITION BY family) AS family_games, share_pct,
                            score_pct, expected_pct
                     FROM player_openings WHERE player = %s AND color = %s
@@ -115,7 +115,7 @@ def repertoire(player, color):
 
 
 def fixes(player):
-    """Potezi koje igrač ponavlja, a donose mu manje poena od očekivanog. Prvo oni za koje postoji bolji poznat potez."""
+    """Moves the player repeats that bring fewer points than expected. Those with a known better move come first."""
     return query("""SELECT family, color, line, move, san, games, score_pct, expected_pct, everyone_pct, better_move, better_pct, rating_band
                     FROM (SELECT *, better_move <> san AND better_pct >= coalesce(everyone_pct, 0) + 3 AS better FROM player_weak_spots) w
                     WHERE player = %s AND games >= 10 AND better ORDER BY points_lost DESC LIMIT 12""", player)
@@ -128,17 +128,17 @@ def played(player):
 
 
 def show(what, player):
-    """Partija (oznaka) ili niz poteza ('1. e4 c5 2. Nf3') izabran na kontrolnoj tabli."""
+    """A game (id) or a move sequence ('1. e4 c5 2. Nf3') selected on the dashboard."""
     found = query("""SELECT white, black, white_elo, black_elo, result, color, moves FROM player_games
                      WHERE game_id = %s AND player = %s""", what, player)
     if found:
         return {**found[0], "moves": play(found[0]["moves"])}
     moves = play(what)
-    return {"moves": moves, "color": "white" if len(moves) % 2 == 0 else "black"}  # na potezu je igrač
+    return {"moves": moves, "color": "white" if len(moves) % 2 == 0 else "black"}  # it is the player's turn
 
 
 def position(fen, elo, opponent_elo, scout="", color="", rating=""):
-    """Istorija je iz izabrane rejting grupe ili iz grupe ova dva igrača; ako je tamo pozicija retka, iz svih partija."""
+    """History comes from the chosen rating group or from the group of these two players; if the position is rare there, from all games."""
     board = chess.Board(fen)
     elo, opponent_elo = float(elo), float(opponent_elo)
     for level in (rating or band((elo + opponent_elo) / 2), ALL):
@@ -146,7 +146,7 @@ def position(fen, elo, opponent_elo, scout="", color="", rating=""):
                          WHERE position_key = %s AND rating_band = %s ORDER BY games DESC, san""", key(fen), level)
         if moves:
             break
-    if scout:  # potezi iz partija jednog igrača, uz učestalost u celoj arhivi
+    if scout:  # moves from one player's games, with how common they are in the whole archive
         everyone = {move["san"]: move["share_pct"] for move in moves}
         moves = [{**move, "everyone_pct": everyone.get(move["san"], 0) if everyone else None} for move in query(
             """SELECT san, games, share_pct, position_games, white_wins, draws, black_wins FROM player_next_moves
@@ -169,7 +169,7 @@ class Handler(SimpleHTTPRequestHandler):
             return super().do_GET()
         try:
             status, body = 200, ROUTES[url.path](**dict(parse_qsl(url.query)))
-        except (TypeError, ValueError) as error:  # pogrešni parametri ili neispravan FEN
+        except (TypeError, ValueError) as error:  # wrong parameters or an invalid FEN
             status, body = 400, {"error": str(error)}
         except psycopg2.OperationalError:
             status, body = 503, {"error": "database is not available"}

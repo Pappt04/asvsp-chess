@@ -17,3 +17,9 @@ ryzen.sh
 *.key
 *.pem
 *.private
+# Serbian originals, kept only locally
+srpski/
+KT1/KT1_presentation.*
+KT2/predaja/
+docs/Dijagram_Arhitekture_KT3.*
+ASVSP - *.pdf

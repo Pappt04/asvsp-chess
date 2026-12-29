@@ -1,6 +1,6 @@
 name: chess
 
-# Lozinke su u fajlu .env, koji nije u repozitorijumu. Servisi nemaju kontrolu pristupa, pa su portovi samo na localhost.
+# The passwords are in the .env file, which is not in the repository. The services have no access control, so the ports are on localhost only.
 
 x-hadoop: &hadoop
   image: apache/hadoop:3.5.0
@@ -39,7 +39,7 @@ x-spark-worker: &spark-worker
     spark-master: {condition: service_healthy}
 
 services:
-  # --- Jezersko skladiste (HDFS + Delta Lake) ---
+  # --- Lakehouse (HDFS + Delta Lake) ---
   namenode:
     <<: *hadoop
     command: ["hdfs", "namenode"]
@@ -62,7 +62,7 @@ services:
     <<: *datanode
     volumes: ["datanode2:/hadoop/data"]
 
-  # --- Obrada (paketna i tokovi) ---
+  # --- Processing (batch and stream) ---
   spark-master:
     <<: *spark
     command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
@@ -83,7 +83,7 @@ services:
     <<: *spark
     command: ["/opt/spark/bin/spark-submit", "--conf", "spark.cores.max=2", "--conf", "spark.sql.shuffle.partitions=2", "/jobs/stream.py"]
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create .env, see .env.example}
     volumes: ["./spark/jobs:/jobs:ro"]
     ports: ["127.0.0.1:4040:4040"]
     restart: on-failure:5
@@ -95,7 +95,7 @@ services:
       kafka-init: {condition: service_completed_successfully}
       postgres: {condition: service_healthy}
 
-  # --- Sistem za razmenu poruka ---
+  # --- Messaging ---
   kafka:
     image: apache/kafka:4.1.1
     environment:
@@ -141,7 +141,7 @@ services:
     depends_on:
       kafka: {condition: service_healthy}
 
-  # Pokrece se na zahtev: docker compose up --build simulator
+  # Started on request: docker compose up --build simulator
   simulator:
     build: ./simulator
     image: chess-simulator
@@ -151,13 +151,13 @@ services:
     depends_on:
       kafka-init: {condition: service_completed_successfully}
 
-  # --- Usluzni sloj i vizualizacija ---
-  # Jedan server, tri baze: serving (rezultati), airflow i metabase (metapodaci alata).
+  # --- Serving layer and visualisation ---
+  # One server, three databases: serving (results), airflow and metabase (metadata of the tools).
   postgres:
     image: postgres:17.7
     environment:
       POSTGRES_USER: chess
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create .env, see .env.example}
       POSTGRES_DB: serving
     ports: ["127.0.0.1:5433:5432"]
     volumes:
@@ -177,7 +177,7 @@ services:
       MB_DB_PORT: 5432
       MB_DB_DBNAME: metabase
       MB_DB_USER: chess
-      MB_DB_PASS: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
+      MB_DB_PASS: ${POSTGRES_PASSWORD:?create .env, see .env.example}
       JAVA_OPTS: -Xmx1g
     depends_on:
       postgres: {condition: service_healthy}
@@ -187,7 +187,7 @@ services:
       timeout: 5s
       retries: 20
 
-  # Stoji ispred Metabase-a i dodaje mu metabase/theme/theme.css.
+  # Stands in front of Metabase and adds metabase/theme/theme.css to it.
   metabase-theme:
     image: nginx:1.29-alpine
     ports: ["127.0.0.1:3000:80"]
@@ -197,17 +197,17 @@ services:
     depends_on:
       metabase: {condition: service_healthy}
 
-  # Prikaz partije uzivo, ugradjen i u Metabase tablu.
+  # Display of live games, also embedded in the Metabase dashboards.
   board:
     build: ./board
     image: chess-board
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create .env, see .env.example}
     ports: ["127.0.0.1:8090:8090"]
     depends_on:
       postgres: {condition: service_healthy}
 
-  # --- Orkestracija ---
+  # --- Orchestration ---
   airflow:
     image: chess-airflow:3.3.2
     build:
@@ -216,11 +216,11 @@ services:
         chess-spark: service:spark-master
     command: ["standalone"]
     environment:
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://chess:${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}@postgres/airflow
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://chess:${POSTGRES_PASSWORD:?create .env, see .env.example}@postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?napravi .env, vidi .env.example}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create .env, see .env.example}
       GAMES_PER_MONTH: ${GAMES_PER_MONTH:-100000}
     ports: ["127.0.0.1:8080:8080"]
     volumes:

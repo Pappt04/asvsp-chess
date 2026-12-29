@@ -1,14 +1,14 @@
-"""Kontrolne table za trenera: jedan igrač (priprema časa) i istorija otvaranja (deset pitanja iz specifikacije)."""
+"""Dashboards for the coach: one player (lesson preparation) and opening history (the ten questions from the specification)."""
 from charts import (BROWN, DARK, GREEN, GREY, LIGHT, NO_TITLES, PAGE, PERCENT, PERCENT_BAR, RED, WRAP, about, chart, columns, paint)
 
 PLAYERS = "SELECT player AS \"Player\", sum(games) AS \"Games\", round((sum(avg_elo * games) / sum(games))::numeric) AS \"Average rating\" FROM player_summary GROUP BY player ORDER BY 2 DESC, 1"
-# Vrsta partija koju igrač najviše igra: sat se ne može porediti između njih.
+# The type of game the player plays most: the clock cannot be compared between types.
 FAVOURITE = "(SELECT time_class FROM player_summary WHERE player = {{player}} GROUP BY 1 ORDER BY sum(games) DESC LIMIT 1)"
 CONTROLS = "CASE time_class WHEN 'bullet' THEN 1 WHEN 'blitz' THEN 2 WHEN 'rapid' THEN 3 ELSE 4 END"
 CLOCK = "array_position(ARRAY['More than 3 minutes', '1 to 3 minutes', '30 to 60 seconds', '10 to 30 seconds', '10 seconds or less'], time_left)"
 SPEEDS = {"Bullet": DARK, "Blitz": GREEN, "Rapid": BROWN, "Classical": GREY}
 
-# Zaključci za čas, svaki iz jedne tabele. Redovi bez dovoljno partija izostaju.
+# Findings for the lesson, each from one table. Rows without enough games are left out.
 FINDINGS = f"""
 WITH families AS (
     SELECT family, color, sum(games) AS games, sum(score_pct * games) / sum(games) AS score, sum(expected_pct * games) / sum(games) AS expected,
@@ -53,7 +53,7 @@ FINDINGS_LOOK = {**columns(**{"What the games show": WRAP}), "table.column_width
 
 
 def points_by_opening(color):
-    """Najviše izgubljenih i dobijenih poena u odnosu na očekivane, u dve serije da bi imale svoje boje."""
+    """The most points lost and won compared with the expected score, as two series so that each has its own colour."""
     return f"""
 WITH f AS (SELECT family, sum(games) AS games, sum((score_pct - expected_pct) * games) / 100 AS points FROM player_openings
            WHERE player = {{{{player}}}} AND color = '{color}' GROUP BY family HAVING sum(games) >= 15),
@@ -65,7 +65,7 @@ FROM r WHERE low <= 6 OR high <= 6 ORDER BY points"""
 POINTS = {**chart("Opening (games)", "Points lost", "Points gained"), "stackable.stack_type": "stacked", **paint({"Points lost": BROWN, "Points gained": GREEN}), **NO_TITLES,
           **about("Points against what the ratings predict: a win is 1 point, a draw is half. Openings with at least 15 games.")}
 
-# Otvaranja koja u nekom rejting opsegu mogu da uđu u prvih šest (upit nad q02_popularity_trend, 13 otvaranja).
+# Openings that can reach the top six in some rating range (query over q02_popularity_trend, 13 openings).
 POPULARITY = {"Sicilian Defense": DARK, "Queen's Pawn Game": GREEN, "Caro-Kann Defense": BROWN, "English Opening": "#7a9cb8",
               "French Defense": LIGHT, "Italian Game": "#8fbfa6", "King's Pawn Game": "#9a7b5a", "Modern Defense": GREY,
               "Nimzo-Larsen Attack": "#5b9a7b", "Queen's Gambit Declined": "#7d6f9e", "Scandinavian Defense": RED,
@@ -77,9 +77,9 @@ POPULARITY_TREND = ("SELECT year::text AS \"Year\", family AS \"Opening\", share
 POPULARITY_LOOK = {**chart("Year", "Share (%)", series="Opening"), "graph.y_axis.title_text": "Share of games (%)", "graph.x_axis.title_text": " ", **paint(POPULARITY),
                    **about("The six openings whose share of games changed the most. Openings that Lichess renamed are left out.", 2)}
 
-# Ista podela kao rating_band u spark/jobs/common.py; prva vrednost obuhvata sve partije.
+# The same split as rating_band in spark/jobs/common.py; the first value covers all games.
 LEVELS = ["All ratings", "Under 1200", "1200-1399", "1400-1599", "1600-1799", "1800-1999", "2000-2199", "2200 and over"]
-LEVEL = "1600-1799"  # početni izbor: grupa igrača Papp04
+LEVEL = "1600-1799"  # initial choice: the group of the player Papp04
 LATEST = "(SELECT max(year) FROM q03_top_openings)"
 
 RESULTS = {**chart("Opening", "White wins", "Draw", "Black wins"), "stackable.stack_type": "stacked", **paint({"White wins": LIGHT, "Draw": GREY, "Black wins": DARK}), **NO_TITLES,

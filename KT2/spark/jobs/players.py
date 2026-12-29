@@ -1,19 +1,19 @@
-"""Analiza pojedinih igrača za trenera: otvaranja, potezi, vreme i napredak. Rezultat ide u curated zonu i u PostgreSQL.
+"""Analysis of individual players for the coach: openings, moves, time and progress. The result goes to the curated zone and to PostgreSQL.
 
-spark-submit players.py [igrač ...]    navedeni igrači imaju sve partije u player_games; ostali su iz arhive
+spark-submit players.py [player ...]    the named players have all their games in player_games; the others come from the archive
 """
 import sys
 
 from common import BOOK_PLIES, TIME_CLASS, rating_band
 from questions import save
 
-MIN_ARCHIVE_GAMES = 100  # igrači iz arhive sa manje partija nemaju dovoljno za zaključke
-MIN_SPOT_GAMES = 8       # koliko puta igrač mora da ponovi potez u istoj poziciji da bi se ocenjivao
+MIN_ARCHIVE_GAMES = 100  # players from the archive with fewer games do not have enough for conclusions
+MIN_SPOT_GAMES = 8       # how many times a player must repeat a move in the same position for it to be rated
 START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"
 
 
 def sides(table):
-    """Svaka partija dva puta, po jednom iz ugla svakog igrača."""
+    """Every game twice, once from each player's side."""
     columns = """game_id, played_at, month, family, opening, base_seconds, increment_seconds, termination, result, plies,
                  white, black, white_elo, black_elo"""
     return f"""
@@ -24,13 +24,13 @@ def sides(table):
                CASE result WHEN '0-1' THEN 1.0 WHEN '1-0' THEN 0.0 ELSE 0.5 END FROM {table}"""
 
 
-# Očekivani učinak po Elo formuli: bez njega bi jaki protivnici izgledali kao slabo otvaranje.
+# Expected score by the Elo formula: without it, strong opponents would look like a weak opening.
 SCORE = """count(*) AS games, round(100 * avg(int(score = 1)), 1) AS win_pct, round(100 * avg(int(score = 0.5)), 1) AS draw_pct,
            round(100 * avg(int(score = 0)), 1) AS loss_pct, round(100 * avg(score), 1) AS score_pct,
            round(100 * avg(expected), 1) AS expected_pct"""
 
 RESULTS = {
-    # Vreme po potezu: razlika dva uzastopna stanja istog sata, uz dodatak. Prvi potez nema prethodno stanje.
+    # Time per move: the difference between two consecutive states of the same clock, plus the increment. The first move has no previous state.
     "player_summary": f"""
         WITH spent AS (
             SELECT game_id, ply % 2 = 1 AS by_white,
@@ -39,7 +39,7 @@ RESULTS = {
         times AS (
             SELECT player, color, time_class, round(avg(if(by_white = (color = 'white'), seconds, NULL)), 1) AS move_seconds,
                    round(avg(if(by_white <> (color = 'white'), seconds, NULL)), 1) AS opponent_move_seconds
-            -- protivnik može da pokloni vreme, pa razlika ume da bude negativna
+            -- an opponent can give time as a gift, so the difference is sometimes negative
             FROM (SELECT *, if(used + increment_seconds >= 0, used + increment_seconds, NULL) AS seconds
                   FROM spent JOIN sides USING (game_id)) GROUP BY 1, 2, 3)
         SELECT * FROM (
@@ -51,7 +51,7 @@ RESULTS = {
         SELECT *, round(100 * games / SUM(games) OVER (PARTITION BY player, color), 1) AS share_pct
         FROM (SELECT player, color, family, opening, {SCORE} FROM sides WHERE family <> '' GROUP BY 1, 2, 3, 4)""",
 
-    # Napredak po mesecima; za svaku vrstu partija poslednji rejting u mesecu i klizni učinak.
+    # Progress by month; for every type of game the last rating of the month and the moving score.
     "player_progress": f"""
         SELECT *, elo - LAG(elo) OVER w AS elo_change,
                round(AVG(score_pct) OVER (PARTITION BY player, time_class ORDER BY month
@@ -68,7 +68,7 @@ RESULTS = {
         FROM sides JOIN (SELECT game_id, max_by(san, ply) AS last_san FROM steps GROUP BY 1) USING (game_id)
         GROUP BY 1, 2, 3""",
 
-    # Koliko vremena igraču ostaje, posebno u dobijenim i izgubljenim partijama.
+    # How much time the player has left, separately in won and lost games.
     "player_clock": """
         SELECT player, time_class, CASE score WHEN 1 THEN 'won' ELSE 'lost' END AS outcome, 5 * ceil(ply / 10) AS move_number,
                count(DISTINCT game_id) AS games, round(avg(100 * clock_seconds / base_seconds), 1) AS clock_pct
@@ -87,7 +87,7 @@ RESULTS = {
                    count_if(san LIKE '%+' OR san LIKE '%#') AS checks
             FROM steps JOIN sides USING (game_id) WHERE (ply % 2 = 1) = (color = 'white') GROUP BY 1, 2, 3)""",
 
-    # Šta se igralo u partijama ovog igrača, i njegovi i protivnikovi potezi; iste kolone kao next_moves.
+    # What was played in this player's games, both their moves and the opponent's; the same columns as next_moves.
     "player_next_moves": f"""
         SELECT *, round(100 * games / position_games, 1) AS share_pct
         FROM (
@@ -98,8 +98,8 @@ RESULTS = {
                 FROM steps JOIN sides USING (game_id) WHERE ply <= {BOOK_PLIES} GROUP BY 1, 2, 3, 4))
         WHERE position_games >= 2""",
 
-    # Potezi koje igrač ponavlja, a donose mu manje nego što rejting predviđa; uz njih učinak istog poteza i
-    # najbolji čest potez kod igrača iste rejting grupe. Iznuđen nastavak (isti broj partija dva polupoteza kasnije) nije nova odluka.
+    # Moves the player repeats that bring less than the rating predicts, with the score of the same move and the best
+    # common move among players of the same rating group. A forced continuation (same number of games two plies later) is not a new decision.
     "player_weak_spots": f"""
         WITH own AS (
             SELECT player, color, position_key, san, mode(line) AS line, mode(family) AS family, count(*) AS games,
@@ -147,20 +147,20 @@ def main(names):
     downloaded = spark.sql(sides("player_games")).where(F.col("player").isin(names))
     missing = set(names) - {row.player for row in downloaded.select("player").distinct().collect()}
     if missing:
-        raise SystemExit(f"nema partija za: {', '.join(sorted(missing))} (ime fajla mora biti tačno ime igrača)")
+        raise SystemExit(f"no games for: {', '.join(sorted(missing))} (the file name must be exactly the player name)")
     regulars = archive.groupBy("player").count().where(f"count >= {MIN_ARCHIVE_GAMES}").select("player")
     chosen = archive.join(F.broadcast(regulars), "player").where(~F.col("player").isin(names)).unionByName(downloaded)
     chosen = chosen.selectExpr("*", f"{TIME_CLASS} AS time_class",
                                "1 / (1 + pow(10, (opponent_elo - elo) / 400)) AS expected").cache()
     chosen.createOrReplaceTempView("sides")
-    print(f"{chosen.select('player').distinct().count()} igrača, {chosen.count()} partija")
+    print(f"{chosen.select('player').distinct().count()} players, {chosen.count()} games")
 
     ids = F.broadcast(chosen.select("game_id").distinct())
     (
         read("transformed/moves").unionByName(read("transformed/player_moves")).join(ids, "game_id")
         .dropDuplicates(["game_id", "ply"]).createOrReplaceTempView("found")
     )
-    # position_key je u jezeru stanje posle poteza, a ovde treba pozicija u kojoj je potez izabran.
+    # In the lakehouse position_key is the state after the move; here we need the position in which the move was chosen.
     spark.sql(f"""
         SELECT game_id, ply, san, clock_seconds, coalesce(LAG(position_key) OVER w, '{START}') AS position_key,
                array_join(CASE WHEN ply <= {BOOK_PLIES} THEN collect_list(san) OVER (
@@ -169,7 +169,7 @@ def main(names):
     for name, sql in RESULTS.items():
         save(spark, name, sql)
 
-    # Oštećen podatak na putu (neispravna memorija) ne prijavljuje grešku, pa se potezi broje kao u transform.py.
+    # Data damaged on the way (faulty memory) raises no error, so the moves are counted as in transform.py.
     wrong = (
         read("curated/player_games").select("game_id", F.size(F.split("moves", " ")).alias("found"))
         .join(read("transformed/games").select("game_id", "plies").unionByName(
@@ -177,7 +177,7 @@ def main(names):
         .where("found != plies").count()
     )
     if wrong:
-        raise SystemExit(f"broj poteza se ne slaže u {wrong} partija, posao treba ponoviti")
+        raise SystemExit(f"the number of moves does not match in {wrong} games, run the job again")
 
 
 if __name__ == "__main__":

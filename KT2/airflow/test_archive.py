@@ -9,5 +9,5 @@ try:
 except ValueError:
     pass
 else:
-    raise AssertionError("prekinut izvor mora da prijavi grešku")
+    raise AssertionError("an interrupted source must raise an error")
 print("OK")

@@ -1,14 +1,14 @@
-"""Definicija jezerskog skladišta: Delta tabele u sve tri zone. Bezbedno za ponovno pokretanje."""
+"""Definition of the lakehouse: Delta tables in all three zones. Safe to run again."""
 from pyspark.sql import SparkSession
 
-# position_key = prva četiri polja FEN zapisa (figure, igrač na potezu, rokada, en passant)
+# position_key = the first four fields of the FEN record (pieces, side to move, castling, en passant)
 TABLES = {
-    # Sirova zona. PGN arhiva je pored ovoga, kao tekst: /lake/raw/lichess_archive/month=YYYY-MM/
+    # Raw zone. The PGN archive sits next to this, as text: /lake/raw/lichess_archive/month=YYYY-MM/
     "raw/tournament_events": (
         "key STRING, value STRING, topic STRING, partition INT, offset BIGINT, timestamp TIMESTAMP",
         None,
     ),
-    # Zona transformacija: jedan red po partiji, odnosno po potezu.
+    # Transformation zone: one row per game and one row per move.
     "transformed/games": (
         """game_id STRING, played_at TIMESTAMP, white STRING, black STRING, white_elo INT, black_elo INT,
            result STRING, eco STRING, opening STRING, family STRING, time_control STRING, base_seconds INT,
@@ -20,7 +20,7 @@ TABLES = {
            white_material INT, black_material INT, month STRING""",
         "month",
     ),
-    # Curated zona: dve tabele sa kojima se spaja tok sa turnira.
+    # Curated zone: the two tables the tournament stream is joined with.
     "curated/opening_book": (
         """position_key STRING, eco STRING, opening STRING, family STRING, games BIGINT,
            white_wins BIGINT, draws BIGINT, black_wins BIGINT""",
@@ -33,7 +33,7 @@ TABLES = {
     ),
 }
 
-# Partije pojedinih igrača stoje odvojeno, da ne bi iskrivile pitanja nad arhivom.
+# Games of individual players are kept apart, so that they do not distort the questions about the archive.
 for name in ("games", "moves"):
     TABLES[f"transformed/player_{name}"] = (TABLES[f"transformed/{name}"][0], None)
 
